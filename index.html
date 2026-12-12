@@ -1,0 +1,2365 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PandaGo! - 中国語クラブ学習アプリ</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans JP & Nunito -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet" />
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <style>
+    :root {
+      --duo-green: #58cc02;
+      --duo-green-dark: #46a302;
+      --duo-blue: #1cb0f6;
+      --duo-blue-dark: #1899d6;
+      --duo-yellow: #ffc800;
+      --duo-yellow-dark: #e5a400;
+      --duo-red: #ff4b4b;
+      --duo-red-dark: #ea2b2b;
+      --duo-purple: #ce82ff;
+      --duo-purple-dark: #a560e8;
+    }
+
+    body {
+      font-family: 'Nunito', 'Noto Sans JP', sans-serif;
+      background-color: #f0f4f8;
+      color: #3c3c3c;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+
+    /* Duolingo風の立体ボタン */
+    .btn-3d {
+      transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.15s ease;
+      user-select: none;
+    }
+    .btn-3d:active:not(:disabled) {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 0 rgba(0, 0, 0, 0.2) !important;
+    }
+
+    .btn-green {
+      background-color: var(--duo-green);
+      color: #fff;
+      box-shadow: 0 4px 0 0 var(--duo-green-dark);
+    }
+    .btn-green:hover:not(:disabled) { background-color: #61e002; }
+
+    .btn-blue {
+      background-color: var(--duo-blue);
+      color: #fff;
+      box-shadow: 0 4px 0 0 var(--duo-blue-dark);
+    }
+    .btn-blue:hover:not(:disabled) { background-color: #29b9ff; }
+
+    .btn-yellow {
+      background-color: var(--duo-yellow);
+      color: #7a4f00;
+      box-shadow: 0 4px 0 0 var(--duo-yellow-dark);
+    }
+
+    .btn-red {
+      background-color: var(--duo-red);
+      color: #fff;
+      box-shadow: 0 4px 0 0 var(--duo-red-dark);
+    }
+
+    .btn-white {
+      background-color: #ffffff;
+      color: #3c3c3c;
+      border: 2px solid #e5e5e5;
+      box-shadow: 0 3px 0 0 #e5e5e5;
+    }
+    .btn-white:hover:not(:disabled) { background-color: #f9fafb; }
+    .btn-white.selected {
+      border-color: var(--duo-blue);
+      background-color: #ddf4ff;
+      color: #1899d6;
+      box-shadow: 0 3px 0 0 var(--duo-blue);
+    }
+
+    /* マイク録音中のパルスアニメーション */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(255, 75, 75, 0.7); }
+      70% { transform: scale(1.05); box-shadow: 0 0 0 18px rgba(255, 75, 75, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(255, 75, 75, 0); }
+    }
+    .mic-recording { animation: pulse-ring 1.4s infinite; }
+
+    /* ポップインアニメーション */
+    @keyframes popIn {
+      0% { transform: scale(0.85); opacity: 0; }
+      70% { transform: scale(1.03); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop { animation: popIn 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+
+    /* 四声SVGのリアルタイム描画アニメーション */
+    @keyframes traceTone {
+      from { stroke-dashoffset: 140; }
+      to { stroke-dashoffset: 0; }
+    }
+    .tone-path-animate {
+      stroke-dasharray: 140;
+      stroke-dashoffset: 140;
+      animation: traceTone 0.65s ease-out forwards;
+    }
+
+    /* ペア合わせ不正解時のシェイクアニメーション */
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      75% { transform: translateX(5px); }
+    }
+    .animate-shake { animation: shake 0.28s ease-in-out; }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center">
+  <!-- アプリ全体コンテナ（モバイルファースト中央寄せ） -->
+  <div id="app" class="w-full max-w-md bg-white min-h-screen flex flex-col shadow-2xl relative overflow-x-hidden">
+
+    <!-- 上部ステータスバー -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b-2 border-gray-100 px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="text-2xl" aria-hidden="true">🐼</span>
+        <div>
+          <h1 class="font-black text-base tracking-tight text-green-600 leading-none">PandaGo!</h1>
+          <p class="text-[10px] font-bold text-gray-400">中国語クラブ 初心者道場</p>
+        </div>
+      </div>
+
+      <!-- ステータスバッジ（ストリーク・クリア数・XP） -->
+      <div class="flex items-center gap-2 text-sm font-extrabold">
+        <div class="flex items-center gap-1 text-orange-500 bg-orange-50 px-2.5 py-1 rounded-xl" title="連続学習日数">
+          <i class="fa-solid fa-fire"></i>
+          <span id="stat-streak">1</span>
+        </div>
+        <div class="flex items-center gap-1 text-sky-500 bg-sky-50 px-2.5 py-1 rounded-xl" title="クリア済みステージ">
+          <i class="fa-solid fa-flag-checkered"></i>
+          <span id="stat-cleared">0/8</span>
+        </div>
+        <div class="flex items-center gap-1 text-amber-500 bg-amber-50 px-2.5 py-1 rounded-xl" title="経験値 XP">
+          <i class="fa-solid fa-bolt"></i>
+          <span id="stat-xp">0</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- メインコンテンツエリア -->
+    <main id="main-content" class="flex-1 overflow-y-auto pb-24 px-4 pt-4 bg-[#f7f9fc]">
+      <!-- JSで各タブの画面をレンダリング -->
+    </main>
+
+    <!-- 下部タブナビゲーション -->
+    <nav class="fixed bottom-0 w-full max-w-md bg-white border-t-2 border-gray-100 px-2 py-2 flex justify-around items-center z-30">
+      <button onclick="switchTab('lessons')" data-tab="lessons" class="nav-btn flex flex-col items-center justify-center w-1/4 py-1.5 rounded-2xl transition-colors">
+        <i class="fa-solid fa-map-location-dot text-xl mb-0.5"></i>
+        <span class="text-[11px] font-extrabold">レッスン</span>
+      </button>
+      <button onclick="switchTab('tones')" data-tab="tones" class="nav-btn flex flex-col items-center justify-center w-1/4 py-1.5 rounded-2xl transition-colors">
+        <i class="fa-solid fa-wave-square text-xl mb-0.5"></i>
+        <span class="text-[11px] font-extrabold">発音道場</span>
+      </button>
+      <button onclick="switchTab('speaking')" data-tab="speaking" class="nav-btn flex flex-col items-center justify-center w-1/4 py-1.5 rounded-2xl transition-colors">
+        <i class="fa-solid fa-microphone text-xl mb-0.5"></i>
+        <span class="text-[11px] font-extrabold">発音テスト</span>
+      </button>
+      <button onclick="switchTab('trivia')" data-tab="trivia" class="nav-btn flex flex-col items-center justify-center w-1/4 py-1.5 rounded-2xl transition-colors">
+        <i class="fa-solid fa-book-open text-xl mb-0.5"></i>
+        <span class="text-[11px] font-extrabold">顧問コラム</span>
+      </button>
+    </nav>
+
+    <!-- レッスン実行モーダル（全画面オーバーレイ） -->
+    <div id="lesson-overlay" class="fixed inset-0 z-50 bg-white max-w-md mx-auto hidden flex-col">
+      <!-- レッスン上部プログレスバー -->
+      <div class="px-4 py-4 flex items-center gap-3 border-b border-gray-100">
+        <button onclick="closeLesson()" class="text-gray-400 hover:text-gray-600 p-2 -ml-2" aria-label="閉じる">
+          <i class="fa-solid fa-xmark text-2xl"></i>
+        </button>
+        <div class="flex-1 h-4 bg-gray-200 rounded-full overflow-hidden">
+          <div id="lesson-progress-bar" class="h-full bg-[#58cc02] transition-all duration-300 rounded-full" style="width: 0%;"></div>
+        </div>
+        <span id="lesson-step-text" class="text-xs font-extrabold text-gray-400">1/6</span>
+      </div>
+
+      <!-- 問題表示エリア -->
+      <div id="lesson-body" class="flex-1 overflow-y-auto px-5 py-6 flex flex-col"></div>
+
+      <!-- 下部アクション / フィードバックバナー -->
+      <div id="lesson-footer" class="p-4 border-t-2 border-gray-100 bg-white">
+        <button id="lesson-check-btn" onclick="checkCurrentAnswer()" disabled class="btn-3d btn-green w-full py-3.5 rounded-2xl font-black text-base tracking-wider disabled:opacity-40 disabled:cursor-not-allowed">
+          確認する
+        </button>
+      </div>
+    </div>
+
+    <!-- トースト通知（alertの代わり） -->
+    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-gray-800 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 whitespace-nowrap">
+      メッセージ
+    </div>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. アプリの状態管理 & localStorage 永続化
+     *************************************************************************/
+    const STORAGE_KEY = 'pandago_cn_club_v2';
+
+    const defaultState = {
+      xp: 0,
+      streak: 1,
+      lastStudyDate: new Date().toDateString(),
+      clearedStages: [],
+      currentTab: 'lessons',
+      toneQuizScore: 0,
+      minimalQuizScore: 0,
+      ttsSpeed: 0.75,           // デフォルトは聞き取りやすい「ゆっくり (0.75x)」
+      toneQuizMode: 'single',   // 四声クイズ: 'single' (単音) | 'word' (2文字単語)
+      minimalQuizMode: 'single' // そっくり音クイズ: 'single' (単音) | 'word' (単語)
+    };
+
+    let appState = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return { ...defaultState };
+        const parsed = JSON.parse(raw);
+        const merged = { ...defaultState, ...parsed };
+
+        // ストリーク（連続学習日数）の更新チェック
+        const today = new Date().toDateString();
+        if (merged.lastStudyDate !== today) {
+          const last = new Date(merged.lastStudyDate);
+          const diffDays = Math.round((new Date(today) - last) / (1000 * 60 * 60 * 24));
+          if (diffDays === 1) {
+            merged.streak += 1;
+          } else if (diffDays > 1) {
+            merged.streak = 1;
+          }
+          merged.lastStudyDate = today;
+        }
+        return merged;
+      } catch (e) {
+        return { ...defaultState };
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {
+        // ストレージ制限環境でも動作継続
+      }
+      updateHeaderStats();
+    }
+
+    function addXP(amount) {
+      appState.xp += amount;
+      saveState();
+    }
+
+    function updateHeaderStats() {
+      const streakEl = document.getElementById('stat-streak');
+      const clearedEl = document.getElementById('stat-cleared');
+      const xpEl = document.getElementById('stat-xp');
+      if (streakEl) streakEl.textContent = appState.streak;
+      if (clearedEl) clearedEl.textContent = `${appState.clearedStages.length}/${STAGES.length}`;
+      if (xpEl) xpEl.textContent = appState.xp;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    /*************************************************************************
+     * 2. 音声合成（中国語普通話 TTS） & Web Audio API 効果音
+     *************************************************************************/
+    let cachedZhVoice = null;
+    let audioCtx = null;
+
+    function getAudioContext() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) audioCtx = new AudioContextClass();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    function pickBestChineseVoice() {
+      if (!('speechSynthesis' in window)) return null;
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || voices.length === 0) return null;
+
+      const zhCN = voices.filter(v => v.lang && v.lang.toLowerCase().replace('_', '-').startsWith('zh-cn'));
+      const preferred = zhCN.find(v => /xiaoxiao|tingting|google|natural|enhanced|premium/i.test(v.name));
+      if (preferred) return preferred;
+      if (zhCN.length > 0) return zhCN[0];
+
+      const anyZh = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('zh'));
+      return anyZh || null;
+    }
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.onvoiceschanged = () => {
+        cachedZhVoice = pickBestChineseVoice();
+      };
+    }
+
+    function speakChinese(text, rateOverride = null, pitchOverride = 1.0) {
+      if (!('speechSynthesis' in window)) {
+        showToast('このブラウザは音声読み上げに非対応です');
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'zh-CN';
+        utter.rate = rateOverride !== null ? rateOverride : appState.ttsSpeed;
+        utter.pitch = pitchOverride;
+        if (!cachedZhVoice) cachedZhVoice = pickBestChineseVoice();
+        if (cachedZhVoice) utter.voice = cachedZhVoice;
+        window.speechSynthesis.speak(utter);
+      } catch (e) {
+        showToast('音声の再生に失敗しました');
+      }
+    }
+
+    // 単音の四声再生（第3声だけ少しゆっくり・低めに調整して聞き取りやすくする）
+    function speakSingleTone(hanzi, toneNum) {
+      if (toneNum === 3) {
+        const slowRate = Math.max(0.45, Number((appState.ttsSpeed * 0.72).toFixed(2)));
+        speakChinese(hanzi, slowRate, 0.92);
+      } else {
+        speakChinese(hanzi, appState.ttsSpeed, 1.0);
+      }
+    }
+
+    function playCorrectSound() {
+      try {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const notes = [523.25, 659.25];
+        notes.forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + i * 0.09);
+          gain.gain.setValueAtTime(0.16, now + i * 0.09);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.18);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + i * 0.09);
+          osc.stop(now + i * 0.09 + 0.2);
+        });
+      } catch (e) {}
+    }
+
+    function playWrongSound() {
+      try {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.linearRampToValueAtTime(155, now + 0.22);
+        gain.gain.setValueAtTime(0.11, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.25);
+      } catch (e) {}
+    }
+
+    /*************************************************************************
+     * 3. 学習データ（ステージ・四声・そっくり音・発音テスト・顧問コラム）
+     *************************************************************************/
+    const UNITS = [
+      { id: 1, title: 'UNIT 1 ・ 基礎編', subtitle: '挨拶・自己紹介・数字・注文・趣味', gradient: 'from-[#58cc02] to-[#46a302]' },
+      { id: 2, title: 'UNIT 2 ・ 会話チャレンジ編', subtitle: '疑問文・買い物・放課後の予定', gradient: 'from-[#1cb0f6] to-[#1899d6]' }
+    ];
+
+    const STAGES = [
+      {
+        id: 1,
+        unit: 1,
+        title: 'はじめての挨拶',
+        subtitle: '你好・谢谢・再见・早上好',
+        icon: 'fa-hand-sparkles',
+        color: 'bg-[#58cc02]',
+        shadow: 'shadow-[0_6px_0_0_#46a302]',
+        questions: [
+          {
+            type: 'listen',
+            prompt: '音声を聞いて正しい中国語を選ぼう',
+            audioText: '你好',
+            options: [
+              { hanzi: '你好', pinyin: 'nǐ hǎo', jp: 'こんにちは' },
+              { hanzi: '谢谢', pinyin: 'xièxie', jp: 'ありがとう' },
+              { hanzi: '再见', pinyin: 'zàijiàn', jp: 'さようなら' },
+              { hanzi: '对不起', pinyin: 'duìbuqǐ', jp: 'ごめんなさい' }
+            ],
+            answerIndex: 0,
+            note: '「你好」は3声＋3声なので、最初の「你」は2声（ní）のように上げて読みます。'
+          },
+          {
+            type: 'meaning',
+            prompt: '次の中国語の意味はどれ？',
+            hanzi: '谢谢',
+            pinyin: 'xièxie',
+            options: ['こんにちは', 'ありがとう', 'どういたしまして', 'また明日'],
+            answerIndex: 1,
+            note: '2文字目の「谢」は声調のない「軽声」で軽く添えるように発音します。'
+          },
+          {
+            type: 'match',
+            prompt: '中国語と日本語のペアをタップしてつなげよう！',
+            pairs: [
+              { hanzi: '你好', pinyin: 'nǐ hǎo', jp: 'こんにちは' },
+              { hanzi: '早上好', pinyin: 'zǎoshang hǎo', jp: 'おはよう' },
+              { hanzi: '谢谢', pinyin: 'xièxie', jp: 'ありがとう' },
+              { hanzi: '再见', pinyin: 'zàijiàn', jp: 'さようなら' }
+            ],
+            note: '「早上好」の「早上」は「朝」。「晚上好」にすると「こんばんは」になります！'
+          },
+          {
+            type: 'meaning',
+            prompt: '「どういたしまして」は中国語でどれ？',
+            hanzi: 'どういたしまして',
+            pinyin: '',
+            options: ['不客气 (bú kèqi)', '没关系 (méi guānxi)', '再见 (zàijiàn)', '早上好 (zǎoshang hǎo)'],
+            answerIndex: 0,
+            speakOnSelect: '不客气',
+            note: '「客气」は「遠慮する」の意味。「遠慮しないでね」＝「どういたしまして」です。'
+          },
+          {
+            type: 'fill',
+            prompt: '会話の空欄に当てはまる言葉を選ぼう',
+            jpPrompt: 'A: ごめんなさい！ / B: 大丈夫ですよ（気にしないで）。',
+            sentenceBefore: '对不起！ — ',
+            sentenceAfter: '！',
+            audioText: '没关系',
+            options: [
+              { hanzi: '没关系', pinyin: 'méi guānxi' },
+              { hanzi: '再见', pinyin: 'zàijiàn' },
+              { hanzi: '早上好', pinyin: 'zǎoshang hǎo' },
+              { hanzi: '谢谢', pinyin: 'xièxie' }
+            ],
+            answerIndex: 0,
+            note: '「对不起（ごめん）」には「没关系（大丈夫・問題ないよ）」と返すのが定番セット！'
+          },
+          {
+            type: 'order',
+            prompt: '「おはよう、ありがとう」になるように並べよう',
+            jpPrompt: 'おはよう、ありがとう！',
+            audioText: '早上好 谢谢',
+            tiles: ['谢谢', '早上好'],
+            answer: ['早上好', '谢谢'],
+            pinyinMap: { '早上好': 'zǎoshang hǎo', '谢谢': 'xièxie' },
+            note: '部活で会ったときも「早上好！」「你好！」と挨拶してみよう。'
+          }
+        ]
+      },
+      {
+        id: 2,
+        unit: 1,
+        title: '自己紹介と学校',
+        subtitle: '我是高中生・我叫・日本人',
+        icon: 'fa-school',
+        color: 'bg-[#1cb0f6]',
+        shadow: 'shadow-[0_6px_0_0_#1899d6]',
+        questions: [
+          {
+            type: 'listen',
+            prompt: '聞こえた単語はどれ？',
+            audioText: '高中生',
+            options: [
+              { hanzi: '老师', pinyin: 'lǎoshī', jp: '先生' },
+              { hanzi: '高中生', pinyin: 'gāozhōngshēng', jp: '高校生' },
+              { hanzi: '同学', pinyin: 'tóngxué', jp: 'クラスメイト' },
+              { hanzi: '学校', pinyin: 'xuéxiào', jp: '学校' }
+            ],
+            answerIndex: 1,
+            note: '中国では高校を「高中（gāozhōng）」、中学校を「初中（chūzhōng）」と言います。'
+          },
+          {
+            type: 'fill',
+            prompt: '「私は高校生です」になるように空欄を埋めよう',
+            jpPrompt: '私は高校生です。',
+            sentenceBefore: '我 ',
+            sentenceAfter: ' 高中生。',
+            audioText: '我是高中生',
+            options: [
+              { hanzi: '是', pinyin: 'shì' },
+              { hanzi: '叫', pinyin: 'jiào' },
+              { hanzi: '有', pinyin: 'yǒu' },
+              { hanzi: '好', pinyin: 'hǎo' }
+            ],
+            answerIndex: 0,
+            note: '「A 是 B」で「AはBです」（英語の be動詞 に相当）になります。'
+          },
+          {
+            type: 'match',
+            prompt: '学校にまつわる単語をペアにしよう！',
+            pairs: [
+              { hanzi: '老师', pinyin: 'lǎoshī', jp: '先生' },
+              { hanzi: '同学', pinyin: 'tóngxué', jp: 'クラスメイト' },
+              { hanzi: '数学', pinyin: 'shùxué', jp: '数学' },
+              { hanzi: '日本人', pinyin: 'Rìběnrén', jp: '日本人' }
+            ],
+            note: '「同学」は同級生や学校の仲間を呼ぶときにとてもよく使います。'
+          },
+          {
+            type: 'meaning',
+            prompt: '「我叫佐藤 (Wǒ jiào Zuǒténg)」の意味はどれ？',
+            hanzi: '我叫佐藤',
+            pinyin: 'Wǒ jiào Zuǒténg',
+            options: ['私は佐藤です（佐藤と言います）', '私は佐藤先生が好きです', '佐藤さんは高校生です', '佐藤さん、こんにちは'],
+            answerIndex: 0,
+            note: '名前を名乗るときは「我是〜」のほかに「我叫〜（〜と言います）」もよく使います。'
+          },
+          {
+            type: 'order',
+            prompt: '「私は日本人です」を中国語に並べ替えよう',
+            jpPrompt: '私は日本人です。',
+            audioText: '我是日本人',
+            tiles: ['日本人', '我', '是'],
+            answer: ['我', '是', '日本人'],
+            pinyinMap: { '我': 'wǒ', '是': 'shì', '日本人': 'Rìběnrén' },
+            note: '「人」の r は舌を軽く巻いて発音します。「日本人」は Rìběnrén！'
+          },
+          {
+            type: 'order',
+            prompt: '「はじめまして（お会いできて嬉しいです）」を並べよう',
+            jpPrompt: 'お会いできて嬉しいです！',
+            audioText: '很高兴认识你',
+            tiles: ['认识你', '很', '高兴'],
+            answer: ['很', '高兴', '认识你'],
+            pinyinMap: { '很': 'hěn', '高兴': 'gāoxìng', '认识你': 'rènshi nǐ' },
+            note: '「高兴（嬉しい）」「认识你（あなたと知り合う）」で自己紹介の締めにピッタリ！'
+          }
+        ]
+      },
+      {
+        id: 3,
+        unit: 1,
+        title: '数字をマスター',
+        subtitle: '一〜百・年齢・そり舌と平舌',
+        icon: 'fa-hashtag',
+        color: 'bg-[#ce82ff]',
+        shadow: 'shadow-[0_6px_0_0_#a560e8]',
+        questions: [
+          {
+            type: 'listen',
+            prompt: '聞こえた数字はどれ？（平舌音に注意！）',
+            audioText: '四',
+            options: [
+              { hanzi: '一', pinyin: 'yī', jp: '1' },
+              { hanzi: '四', pinyin: 'sì', jp: '4' },
+              { hanzi: '七', pinyin: 'qī', jp: '7' },
+              { hanzi: '十', pinyin: 'shí', jp: '10' }
+            ],
+            answerIndex: 1,
+            note: '「四 (sì)」は舌を平らにする平舌音＋第4声（下に落とす）です。'
+          },
+          {
+            type: 'listen',
+            prompt: '聞こえた数字はどれ？（そり舌音に注意！）',
+            audioText: '十',
+            options: [
+              { hanzi: '三', pinyin: 'sān', jp: '3' },
+              { hanzi: '四', pinyin: 'sì', jp: '4' },
+              { hanzi: '八', pinyin: 'bā', jp: '8' },
+              { hanzi: '十', pinyin: 'shí', jp: '10' }
+            ],
+            answerIndex: 3,
+            note: '「十 (shí)」は舌を巻くそり舌音＋第2声（上に上げる）です。'
+          },
+          {
+            type: 'match',
+            prompt: '数字と読み方の意味をペアにしよう！',
+            pairs: [
+              { hanzi: '二', pinyin: 'èr', jp: '2' },
+              { hanzi: '五', pinyin: 'wǔ', jp: '5' },
+              { hanzi: '六', pinyin: 'liù', jp: '6' },
+              { hanzi: '九', pinyin: 'jiǔ', jp: '9' }
+            ],
+            note: '中国では「六 (liù)」は「順調（顺利）」に通じる縁起のいい数字とされています。'
+          },
+          {
+            type: 'meaning',
+            prompt: '「二十五 (èrshíwǔ)」はいくつ？',
+            hanzi: '二十五',
+            pinyin: 'èrshíwǔ',
+            options: ['15', '25', '52', '205'],
+            answerIndex: 1,
+            note: '日本語と同じく「2×10＋5」の仕組みなので、1〜10を覚えれば99まで全部言えます！'
+          },
+          {
+            type: 'fill',
+            prompt: '「私は16歳です」になるように空欄を埋めよう',
+            jpPrompt: '私は16歳です。',
+            sentenceBefore: '我今年十六 ',
+            sentenceAfter: '。',
+            audioText: '我今年十六岁',
+            options: [
+              { hanzi: '岁', pinyin: 'suì' },
+              { hanzi: '个', pinyin: 'gè' },
+              { hanzi: '人', pinyin: 'rén' },
+              { hanzi: '点', pinyin: 'diǎn' }
+            ],
+            answerIndex: 0,
+            note: '年齢を言うときは「今年（今年）＋数字＋岁（歳）」で「是」は入れません！'
+          },
+          {
+            type: 'order',
+            prompt: '「私は17歳です」を中国語に並べ替えよう',
+            jpPrompt: '私は17歳です。',
+            audioText: '我十七岁',
+            tiles: ['岁', '我', '十七'],
+            answer: ['我', '十七', '岁'],
+            pinyinMap: { '我': 'wǒ', '十七': 'shíqī', '岁': 'suì' },
+            note: '「十七 (shíqī)」の「七」は息を強く出す有気音の q！'
+          }
+        ]
+      },
+      {
+        id: 4,
+        unit: 1,
+        title: 'タピオカ注文チャレンジ',
+        subtitle: '珍珠奶茶・半糖・少冰・好吃',
+        icon: 'fa-mug-hot',
+        color: 'bg-[#ff9600]',
+        shadow: 'shadow-[0_6px_0_0_#d97e00]',
+        questions: [
+          {
+            type: 'meaning',
+            prompt: 'このドリンクは何？',
+            hanzi: '珍珠奶茶',
+            pinyin: 'zhēnzhū nǎichá',
+            options: ['烏龍茶', 'タピオカミルクティー', 'マンゴージュース', 'カフェラテ'],
+            answerIndex: 1,
+            note: '「珍珠」は真珠（タピオカ）、「奶茶」はミルクティーのことです。'
+          },
+          {
+            type: 'listen',
+            prompt: 'お店でよく使うカスタマイズ！聞こえたのはどれ？',
+            audioText: '半糖少冰',
+            options: [
+              { hanzi: '半糖少冰', pinyin: 'bàntáng shǎobīng', jp: '甘さ半分・氷少なめ' },
+              { hanzi: '无糖去冰', pinyin: 'wútáng qùbīng', jp: '無糖・氷なし' },
+              { hanzi: '正常甜', pinyin: 'zhèngcháng tián', jp: '普通の甘さ' },
+              { hanzi: '热饮', pinyin: 'rèyǐn', jp: 'ホットドリンク' }
+            ],
+            answerIndex: 0,
+            note: '台湾や中国のドリンク屋では「甘さ＋氷」を4文字で伝えるのがプロっぽい！'
+          },
+          {
+            type: 'match',
+            prompt: 'カフェ・グルメ単語をペアにしよう！',
+            pairs: [
+              { hanzi: '咖啡', pinyin: 'kāfēi', jp: 'コーヒー' },
+              { hanzi: '绿茶', pinyin: 'lǜchá', jp: '緑茶' },
+              { hanzi: '好吃', pinyin: 'hǎochī', jp: 'おいしい（食べ物）' },
+              { hanzi: '好喝', pinyin: 'hǎohē', jp: 'おいしい（飲み物）' }
+            ],
+            note: '食べ物が美味しいときは「好吃」、飲み物が美味しいときは「好喝」と使い分けます！'
+          },
+          {
+            type: 'fill',
+            prompt: '「タピオカミルクティーを1杯ください」の空欄を埋めよう',
+            jpPrompt: 'タピオカミルクティーを1杯ください。',
+            sentenceBefore: '我 ',
+            sentenceAfter: ' 一杯珍珠奶茶。',
+            audioText: '我要一杯珍珠奶茶',
+            options: [
+              { hanzi: '要', pinyin: 'yào' },
+              { hanzi: '是', pinyin: 'shì' },
+              { hanzi: '去', pinyin: 'qù' },
+              { hanzi: '看', pinyin: 'kàn' }
+            ],
+            answerIndex: 0,
+            note: '注文の万能フレーズは「我要〜（〜をください）」！これだけで買い物も注文もOK。'
+          },
+          {
+            type: 'order',
+            prompt: '「コーヒーを1杯ください」を注文しよう',
+            jpPrompt: 'コーヒーを1杯ください。',
+            audioText: '我要一杯咖啡',
+            tiles: ['咖啡', '我要', '一杯'],
+            answer: ['我要', '一杯', '咖啡'],
+            pinyinMap: { '我要': 'wǒ yào', '一杯': 'yì bēi', '咖啡': 'kāfēi' },
+            note: '「一杯」の「一」は後ろが第1声なので、第4声（yì）に変化します。'
+          },
+          {
+            type: 'order',
+            prompt: '「このミルクティーはとてもおいしい！」を並べよう',
+            jpPrompt: 'このミルクティーはとてもおいしい！',
+            audioText: '这杯奶茶很好喝',
+            tiles: ['很好喝', '奶茶', '这杯'],
+            answer: ['这杯', '奶茶', '很好喝'],
+            pinyinMap: { '这杯': 'zhè bēi', '奶茶': 'nǎichá', '很好喝': 'hěn hǎohē' },
+            note: '形容詞の前には「很（とても）」をつけるのが中国語の自然なリズムです。'
+          }
+        ]
+      },
+      {
+        id: 5,
+        unit: 1,
+        title: '部活と趣味を話そう',
+        subtitle: '喜欢・学中文・打篮球・听音乐',
+        icon: 'fa-basketball',
+        color: 'bg-[#ff4b4b]',
+        shadow: 'shadow-[0_6px_0_0_#ea2b2b]',
+        questions: [
+          {
+            type: 'meaning',
+            prompt: '「喜欢 (xǐhuan)」の意味はどれ？',
+            hanzi: '喜欢',
+            pinyin: 'xǐhuan',
+            options: ['食べる', '好き', '行く', '勉強する'],
+            answerIndex: 1,
+            note: '「我喜欢＋名詞/動詞」で「〜が好き」「〜するのが好き」のどちらも言えます。'
+          },
+          {
+            type: 'listen',
+            prompt: '聞こえた趣味はどれ？',
+            audioText: '听音乐',
+            options: [
+              { hanzi: '打篮球', pinyin: 'dǎ lánqiú', jp: 'バスケをする' },
+              { hanzi: '看电影', pinyin: 'kàn diànyǐng', jp: '映画を見る' },
+              { hanzi: '听音乐', pinyin: 'tīng yīnyuè', jp: '音楽を聴く' },
+              { hanzi: '学中文', pinyin: 'xué Zhōngwén', jp: '中国語を学ぶ' }
+            ],
+            answerIndex: 2,
+            note: '「听（聴く）＋音乐（音楽）」で音楽を聴く、という意味になります。'
+          },
+          {
+            type: 'match',
+            prompt: '部活＆趣味のフレーズをペアにしよう！',
+            pairs: [
+              { hanzi: '打篮球', pinyin: 'dǎ lánqiú', jp: 'バスケをする' },
+              { hanzi: '踢足球', pinyin: 'tī zúqiú', jp: 'サッカーをする' },
+              { hanzi: '看动漫', pinyin: 'kàn dòngmàn', jp: 'アニメを見る' },
+              { hanzi: '学中文', pinyin: 'xué Zhōngwén', jp: '中国語を学ぶ' }
+            ],
+            note: '手を使う球技は「打」、足で蹴るサッカーは「踢」と動詞を使い分けます！'
+          },
+          {
+            type: 'fill',
+            prompt: '「私は数学も好きです」の空欄に当てはまる言葉は？',
+            jpPrompt: '私は数学も好きです。',
+            sentenceBefore: '我 ',
+            sentenceAfter: ' 喜欢数学。',
+            audioText: '我也喜欢数学',
+            options: [
+              { hanzi: '也', pinyin: 'yě' },
+              { hanzi: '不', pinyin: 'bù' },
+              { hanzi: '很', pinyin: 'hěn' },
+              { hanzi: '吗', pinyin: 'ma' }
+            ],
+            answerIndex: 0,
+            note: '「也 (yě)」は「〜も」。必ず主語のすぐ後ろ（動詞の前）に置きます！'
+          },
+          {
+            type: 'order',
+            prompt: '「私は中国語を勉強するのが好きです」を作ろう',
+            jpPrompt: '私は中国語を勉強するのが好きです。',
+            audioText: '我喜欢学中文',
+            tiles: ['学中文', '我', '喜欢'],
+            answer: ['我', '喜欢', '学中文'],
+            pinyinMap: { '我': 'wǒ', '喜欢': 'xǐhuan', '学中文': 'xué Zhōngwén' },
+            note: '語順は英語と同じ「主語＋動詞＋目的語（SVO）」です！'
+          },
+          {
+            type: 'order',
+            prompt: '「私はアニメを見るのが好きです」を作ろう',
+            jpPrompt: '私はアニメを見るのが好きです。',
+            audioText: '我喜欢看动漫',
+            tiles: ['看动漫', '喜欢', '我'],
+            answer: ['我', '喜欢', '看动漫'],
+            pinyinMap: { '我': 'wǒ', '喜欢': 'xǐhuan', '看动漫': 'kàn dòngmàn' },
+            note: '「动漫 (dòngmàn)」はアニメ・マンガのこと。台湾や中国の高校生とも盛り上がる話題！'
+          }
+        ]
+      },
+      {
+        id: 6,
+        unit: 2,
+        title: '疑問文マスター',
+        subtitle: '吗・什么・你叫什么名字',
+        icon: 'fa-circle-question',
+        color: 'bg-[#00cd9c]',
+        shadow: 'shadow-[0_6px_0_0_#00a67e]',
+        questions: [
+          {
+            type: 'fill',
+            prompt: '「あなたは高校生ですか？」と質問する空欄を埋めよう',
+            jpPrompt: 'あなたは高校生ですか？',
+            sentenceBefore: '你是高中生 ',
+            sentenceAfter: '？',
+            audioText: '你是高中生吗',
+            options: [
+              { hanzi: '吗', pinyin: 'ma' },
+              { hanzi: '呢', pinyin: 'ne' },
+              { hanzi: '吧', pinyin: 'ba' },
+              { hanzi: '的', pinyin: 'de' }
+            ],
+            answerIndex: 0,
+            note: '普通の文の最後に「吗 (ma)」をつけるだけで、Yes/No疑問文が完成します！'
+          },
+          {
+            type: 'meaning',
+            prompt: '「什么 (shénme)」の意味はどれ？',
+            hanzi: '什么',
+            pinyin: 'shénme',
+            options: ['だれ', 'どこ', 'なに', 'いつ'],
+            answerIndex: 2,
+            note: '英語の「what」にあたります。「你喜欢什么？（何が好き？）」のように使います。'
+          },
+          {
+            type: 'listen',
+            prompt: '聞こえた質問はどれ？',
+            audioText: '你叫什么名字',
+            options: [
+              { hanzi: '你叫什么名字？', pinyin: 'Nǐ jiào shénme míngzi?', jp: 'お名前は何ですか？' },
+              { hanzi: '你是哪国人？', pinyin: 'Nǐ shì nǎ guó rén?', jp: 'どこの国の人ですか？' },
+              { hanzi: '你今年几岁？', pinyin: 'Nǐ jīnnián jǐ suì?', jp: '今年何歳ですか？' },
+              { hanzi: '你好吗？', pinyin: 'Nǐ hǎo ma?', jp: 'お元気ですか？' }
+            ],
+            answerIndex: 0,
+            note: '中国語の疑問詞は語順を変えず、答えが入る位置にそのまま置きます。'
+          },
+          {
+            type: 'match',
+            prompt: '疑問詞と意味をペアにしよう！',
+            pairs: [
+              { hanzi: '什么', pinyin: 'shénme', jp: 'なに' },
+              { hanzi: '谁', pinyin: 'shéi', jp: 'だれ' },
+              { hanzi: '哪里', pinyin: 'nǎlǐ', jp: 'どこ' },
+              { hanzi: '几', pinyin: 'jǐ', jp: 'いくつ・何〜' }
+            ],
+            note: 'この4つを覚えるだけで、会話で質問できる幅が一気に広がります！'
+          },
+          {
+            type: 'fill',
+            prompt: '「私は元気です。あなたは？」の空欄を埋めよう',
+            jpPrompt: '私は元気です。あなたは？',
+            sentenceBefore: '我很好，你 ',
+            sentenceAfter: '？',
+            audioText: '我很好 你呢',
+            options: [
+              { hanzi: '呢', pinyin: 'ne' },
+              { hanzi: '吗', pinyin: 'ma' },
+              { hanzi: '不', pinyin: 'bù' },
+              { hanzi: '是', pinyin: 'shì' }
+            ],
+            answerIndex: 0,
+            note: '「你呢？(nǐ ne?)」は「あなたは？（How about you?）」の超便利フレーズ！'
+          },
+          {
+            type: 'order',
+            prompt: '「あなたは中国語が好きですか？」を並べよう',
+            jpPrompt: 'あなたは中国語が好きですか？',
+            audioText: '你喜欢中文吗',
+            tiles: ['吗', '喜欢', '你', '中文'],
+            answer: ['你', '喜欢', '中文', '吗'],
+            pinyinMap: { '你': 'nǐ', '喜欢': 'xǐhuan', '中文': 'Zhōngwén', '吗': 'ma' },
+            note: '答えるときは「喜欢！（好きだよ）」または「不喜欢（好きじゃない）」でOK！'
+          }
+        ]
+      },
+      {
+        id: 7,
+        unit: 2,
+        title: '買い物・値段を聞く',
+        subtitle: '多少钱・太贵了・便宜一点',
+        icon: 'fa-bag-shopping',
+        color: 'bg-[#ff6b9d]',
+        shadow: 'shadow-[0_6px_0_0_#d94b7a]',
+        questions: [
+          {
+            type: 'meaning',
+            prompt: '買い物で一番使うフレーズ！「多少钱」の意味は？',
+            hanzi: '多少钱',
+            pinyin: 'duōshao qián',
+            options: ['これは何ですか', 'いくらですか', 'どこにありますか', 'いつ開きますか'],
+            answerIndex: 1,
+            note: '「多少（どれくらい）＋钱（お金）」で「いくら？」。旅行でも必須フレーズです！'
+          },
+          {
+            type: 'listen',
+            prompt: '聞こえた買い物フレーズはどれ？',
+            audioText: '太贵了',
+            options: [
+              { hanzi: '太贵了', pinyin: 'tài guì le', jp: '高すぎる！' },
+              { hanzi: '很便宜', pinyin: 'hěn piányi', jp: 'とても安い' },
+              { hanzi: '我要这个', pinyin: 'wǒ yào zhège', jp: 'これをください' },
+              { hanzi: '买单', pinyin: 'mǎidān', jp: 'お会計お願いします' }
+            ],
+            answerIndex: 0,
+            note: '「太＋形容詞＋了」で「〜すぎる！」の意味。「太好了（最高！）」もよく使います。'
+          },
+          {
+            type: 'match',
+            prompt: 'お店で使う中国語をペアにしよう！',
+            pairs: [
+              { hanzi: '这个', pinyin: 'zhège', jp: 'これ' },
+              { hanzi: '那个', pinyin: 'nàge', jp: 'あれ・それ' },
+              { hanzi: '贵', pinyin: 'guì', jp: '高い（値段）' },
+              { hanzi: '便宜', pinyin: 'piányi', jp: '安い' }
+            ],
+            note: '指をさしながら「这个多少钱？（これいくら？）」と言えば、単語がわからなくても買えます！'
+          },
+          {
+            type: 'fill',
+            prompt: '「これ、いくらですか？」になるように空欄を埋めよう',
+            jpPrompt: 'これ、いくらですか？',
+            sentenceBefore: '这个 ',
+            sentenceAfter: ' 钱？',
+            audioText: '这个多少钱',
+            options: [
+              { hanzi: '多少', pinyin: 'duōshao' },
+              { hanzi: '什么', pinyin: 'shénme' },
+              { hanzi: '哪里', pinyin: 'nǎlǐ' },
+              { hanzi: '怎么', pinyin: 'zěnme' }
+            ],
+            answerIndex: 0,
+            note: '10以上の数を聞くときは「几」ではなく「多少 (duōshao)」を使います。'
+          },
+          {
+            type: 'meaning',
+            prompt: '夜市などで使える「便宜一点 (piányi yìdiǎn)」の意味は？',
+            hanzi: '便宜一点',
+            pinyin: 'piányi yìdiǎn',
+            options: ['もう少し安くして', 'もう少し大きくして', 'もう一つください', '袋をください'],
+            answerIndex: 0,
+            note: '「形容詞＋一点 (yìdiǎn)」で「もう少し〜して」。「慢一点（もう少しゆっくり）」も便利！'
+          },
+          {
+            type: 'order',
+            prompt: '「これをください」を中国語に並べよう',
+            jpPrompt: 'これをください。',
+            audioText: '我要这个',
+            tiles: ['这个', '要', '我'],
+            answer: ['我', '要', '这个'],
+            pinyinMap: { '我': 'wǒ', '要': 'yào', '这个': 'zhège' },
+            note: 'お会計のときは「买单 (mǎidān)」または台湾では「結帳 (jiézhàng)」と言います。'
+          }
+        ]
+      },
+      {
+        id: 8,
+        unit: 2,
+        title: '放課後＆予定を話す',
+        subtitle: '明天・一起去・几点・去哪里',
+        icon: 'fa-calendar-days',
+        color: 'bg-[#6366f1]',
+        shadow: 'shadow-[0_6px_0_0_#4338ca]',
+        questions: [
+          {
+            type: 'match',
+            prompt: '時間・曜日の単語をペアにしよう！',
+            pairs: [
+              { hanzi: '今天', pinyin: 'jīntiān', jp: '今日' },
+              { hanzi: '明天', pinyin: 'míngtiān', jp: '明日' },
+              { hanzi: '昨天', pinyin: 'zuótiān', jp: '昨日' },
+              { hanzi: '现在', pinyin: 'xiànzài', jp: '今' }
+            ],
+            note: '「天」は「日」の意味。今日・明日・昨日をセットで覚えよう！'
+          },
+          {
+            type: 'listen',
+            prompt: '聞こえた質問はどれ？',
+            audioText: '现在几点',
+            options: [
+              { hanzi: '现在几点？', pinyin: 'Xiànzài jǐ diǎn?', jp: '今何時ですか？' },
+              { hanzi: '你去哪里？', pinyin: 'Nǐ qù nǎlǐ?', jp: 'どこへ行きますか？' },
+              { hanzi: '明天见！', pinyin: 'Míngtiān jiàn!', jp: 'また明日！' },
+              { hanzi: '一起去吧！', pinyin: 'Yìqǐ qù ba!', jp: '一緒に行こうよ！' }
+            ],
+            answerIndex: 0,
+            note: '時刻の「〜時」は「点 (diǎn)」。3時なら「三点 (sān diǎn)」と言います。'
+          },
+          {
+            type: 'fill',
+            prompt: '「明日、一緒にご飯を食べに行こう！」の空欄を埋めよう',
+            jpPrompt: '明日、一緒にご飯を食べに行こう！',
+            sentenceBefore: '明天 ',
+            sentenceAfter: ' 去吃饭吧！',
+            audioText: '明天一起去吃饭吧',
+            options: [
+              { hanzi: '一起', pinyin: 'yìqǐ' },
+              { hanzi: '多少', pinyin: 'duōshao' },
+              { hanzi: '什么', pinyin: 'shénme' },
+              { hanzi: '太贵', pinyin: 'tài guì' }
+            ],
+            answerIndex: 0,
+            note: '文末の「吧 (ba)」は「〜しようよ！」と軽く誘うニュアンスを出せます。'
+          },
+          {
+            type: 'meaning',
+            prompt: '帰り際の挨拶「明天见 (míngtiān jiàn)」の意味は？',
+            hanzi: '明天见',
+            pinyin: 'míngtiān jiàn',
+            options: ['また明日！', 'おやすみなさい', 'いってらっしゃい', 'お疲れさま'],
+            answerIndex: 0,
+            note: '「時間＋见（会う）」で「また〜に会おう！」。「一会儿见」なら「また後でね！」。'
+          },
+          {
+            type: 'order',
+            prompt: '「あなたは明日どこへ行きますか？」を並べよう',
+            jpPrompt: 'あなたは明日どこへ行きますか？',
+            audioText: '你明天去哪里',
+            tiles: ['去哪里', '明天', '你'],
+            answer: ['你', '明天', '去哪里'],
+            pinyinMap: { '你': 'nǐ', '明天': 'míngtiān', '去哪里': 'qù nǎlǐ' },
+            note: '「いつ（明天）」は動詞の前（主語のすぐ後ろか文頭）に置くのが中国語のルールです！'
+          },
+          {
+            type: 'order',
+            prompt: '「私たち、一緒に台湾へ行こう！」を並べよう',
+            jpPrompt: '私たち、一緒に台湾へ行こう！',
+            audioText: '我们一起去台湾吧',
+            tiles: ['去台湾吧', '一起', '我们'],
+            answer: ['我们', '一起', '去台湾吧'],
+            pinyinMap: { '我们': 'wǒmen', '一起': 'yìqǐ', '去台湾吧': 'qù Táiwān ba' },
+            note: '「我们 (wǒmen)」は「私たち」。全8ステージ完走までもう一息！'
+          }
+        ]
+      }
+    ];
+
+    /* 四声練習データ（単音＋2音節単語例） */
+    const TONE_META = [
+      { tone: 1, name: '第1声 (55)', desc: '高く平らに', color: '#1cb0f6', svgPath: 'M 10 16 L 90 16' },
+      { tone: 2, name: '第2声 (35)', desc: 'ぐっと上げる', color: '#58cc02', svgPath: 'M 10 42 Q 48 36 90 14' },
+      { tone: 3, name: '第3声 (214)', desc: '低く沈めて上げる', color: '#ff9600', svgPath: 'M 10 38 Q 42 58 64 46 T 90 24' },
+      { tone: 4, name: '第4声 (51)', desc: '一気に落とす', color: '#ff4b4b', svgPath: 'M 10 14 Q 52 24 90 52' }
+    ];
+
+    const TONE_SETS = {
+      ma: [
+        { tone: 1, hanzi: '妈', pinyin: 'mā', jp: 'お母さん', word: '妈妈', wordPinyin: 'māma', wordJp: 'お母さん' },
+        { tone: 2, hanzi: '麻', pinyin: 'má', jp: '麻・しびれる', word: '麻烦', wordPinyin: 'máfán', wordJp: '面倒・お手数' },
+        { tone: 3, hanzi: '马', pinyin: 'mǎ', jp: '馬', word: '马上', wordPinyin: 'mǎshàng', wordJp: 'すぐに' },
+        { tone: 4, hanzi: '骂', pinyin: 'mà', jp: '叱る', word: '骂人', wordPinyin: 'màrén', wordJp: '人を叱る' }
+      ],
+      ba: [
+        { tone: 1, hanzi: '八', pinyin: 'bā', jp: '8', word: '八点', wordPinyin: 'bādiǎn', wordJp: '8時' },
+        { tone: 2, hanzi: '拔', pinyin: 'bá', jp: '抜く', word: '拔河', wordPinyin: 'báhé', wordJp: '綱引き' },
+        { tone: 3, hanzi: '把', pinyin: 'bǎ', jp: '握る・〜を', word: '把握', wordPinyin: 'bǎwò', wordJp: '自信・見込み' },
+        { tone: 4, hanzi: '爸', pinyin: 'bà', jp: 'お父さん', word: '爸爸', wordPinyin: 'bàba', wordJp: 'お父さん' }
+      ],
+      yi: [
+        { tone: 1, hanzi: '一', pinyin: 'yī', jp: '1', word: '一天', wordPinyin: 'yìtiān', wordJp: '1日' },
+        { tone: 2, hanzi: '姨', pinyin: 'yí', jp: 'おばさん', word: '阿姨', wordPinyin: 'āyí', wordJp: 'おばさん' },
+        { tone: 3, hanzi: '椅', pinyin: 'yǐ', jp: '椅子', word: '椅子', wordPinyin: 'yǐzi', wordJp: '椅子' },
+        { tone: 4, hanzi: '意', pinyin: 'yì', jp: '意味', word: '意思', wordPinyin: 'yìsi', wordJp: '意味' }
+      ],
+      da: [
+        { tone: 1, hanzi: '搭', pinyin: 'dā', jp: '乗る・組む', word: '搭车', wordPinyin: 'dāchē', wordJp: '車に乗る' },
+        { tone: 2, hanzi: '答', pinyin: 'dá', jp: '答える', word: '回答', wordPinyin: 'huídá', wordJp: '返答する' },
+        { tone: 3, hanzi: '打', pinyin: 'dǎ', jp: '打つ・する', word: '打球', wordPinyin: 'dǎqiú', wordJp: '球技をする' },
+        { tone: 4, hanzi: '大', pinyin: 'dà', jp: '大きい', word: '大家', wordPinyin: 'dàjiā', wordJp: 'みんな' }
+      ]
+    };
+
+    /* そっくり音（平舌音 vs そり舌音 中心・単音＆単語対応） */
+    const MINIMAL_PAIRS = [
+      {
+        id: 'zhi_zi',
+        title: 'zhi vs zi（そり舌 vs 平舌）',
+        tip: 'zhi は舌先を上あごに軽く丸めて「ヂィ」、zi は舌を平らにして歯の裏に当て「ヅィ」のように発音します。',
+        left: { label: 'zhi (そり舌)', singleHanzi: '知', singlePinyin: 'zhī', singleJp: '知る', word: '知道', wordPinyin: 'zhīdào', wordJp: '知っている' },
+        right: { label: 'zi (平舌)', singleHanzi: '资', singlePinyin: 'zī', singleJp: '資金', word: '资料', wordPinyin: 'zīliào', wordJp: '資料' }
+      },
+      {
+        id: 'chi_ci',
+        title: 'chi vs ci（そり舌 vs 平舌・強い息）',
+        tip: 'どちらも息を強く出す音！chi は舌を巻いて「チィ」、ci は舌を平らにして「ツィ」と息を弾きます。',
+        left: { label: 'chi (そり舌)', singleHanzi: '吃', singlePinyin: 'chī', singleJp: '食べる', word: '吃饭', wordPinyin: 'chīfàn', wordJp: 'ご飯を食べる' },
+        right: { label: 'ci (平舌)', singleHanzi: '词', singlePinyin: 'cí', singleJp: '言葉', word: '词语', wordPinyin: 'cíyǔ', wordJp: '単語・語句' }
+      },
+      {
+        id: 'shi_si',
+        title: 'shi vs si（そり舌 vs 平舌）',
+        tip: '「十 (shí)」と「四 (sì)」で超重要！shi は舌を丸めてこもった「シィ」、si は歯の隙間から鋭く「スィ」。',
+        left: { label: 'shi (そり舌)', singleHanzi: '十', singlePinyin: 'shí', singleJp: '10', word: '时间', wordPinyin: 'shíjiān', wordJp: '時間' },
+        right: { label: 'si (平舌)', singleHanzi: '四', singlePinyin: 'sì', singleJp: '4', word: '四月', wordPinyin: 'sìyuè', wordJp: '4月' }
+      },
+      {
+        id: 'an_ang',
+        title: 'an vs ang（鼻音の響き）',
+        tip: 'an は舌先を上歯の裏につけてスッキリ終わる。ang は口の奥を広げて鼻に響かせる（ン〜と余韻）。',
+        left: { label: 'an (前鼻音)', singleHanzi: '山', singlePinyin: 'shān', singleJp: '山', word: '高山', wordPinyin: 'gāoshān', wordJp: '高い山' },
+        right: { label: 'ang (後鼻音)', singleHanzi: '商', singlePinyin: 'shāng', singleJp: '商業', word: '商店', wordPinyin: 'shāngdiàn', wordJp: 'お店' }
+      }
+    ];
+
+    /* 発音テスト用フレーズ */
+    const SPEAKING_DRILLS = [
+      { hanzi: '你好', pinyin: 'nǐ hǎo', jp: 'こんにちは' },
+      { hanzi: '谢谢', pinyin: 'xièxie', jp: 'ありがとう' },
+      { hanzi: '我是高中生', pinyin: 'Wǒ shì gāozhōngshēng', jp: '私は高校生です' },
+      { hanzi: '我要一杯珍珠奶茶', pinyin: 'Wǒ yào yì bēi zhēnzhū nǎichá', jp: 'タピオカミルクティーを1杯ください' },
+      { hanzi: '我喜欢学中文', pinyin: 'Wǒ xǐhuan xué Zhōngwén', jp: '私は中国語を学ぶのが好きです' },
+      { hanzi: '这个多少钱', pinyin: 'Zhège duōshao qián', jp: 'これはいくらですか' }
+    ];
+
+    /* 顧問の台湾・中国ミニコラム */
+    const TRIVIA_LIST = [
+      {
+        id: 1,
+        unlockStage: 0,
+        badge: '発音のコツ',
+        title: '四声は「日本語のリアクション」で覚えよう！',
+        content: '中国語の4つの声調（四声）は、普段の日本語の感情に例えると一発で覚えられます！\n・第1声（高く平ら）：お医者さんで「あー」と口を開けるときの声。\n・第2声（上げる）：聞き返すときの「えっ？」「ほんと？」の語尾。\n・第3声（低く沈める）：納得したときの低めの「あ〜、なるほど」。\n・第4声（落とす）：カラスの鳴き声「カッ！」や、元気な「はいっ！」。\n声調さえ合っていれば、多少子音がズレてもネイティブにはちゃんと通じますよ！'
+      },
+      {
+        id: 2,
+        unlockStage: 1,
+        badge: '台湾留学メモ',
+        title: 'ドリンクスタンドで使える魔法の4文字',
+        content: '台湾の街角にはタピオカやフルーツティーのスタンドが山ほどあります。注文するときは「甘さ（甜度）」と「氷の量（冰塊）」をセットで伝えるのが定番！「微糖少冰（wéitáng shǎobīng：甘さ控えめ・氷少なめ）」や「无糖去冰（wútáng qùbīng：無糖・氷なし）」が言えたら、現地の人からも「おっ、慣れてるね！」と驚かれます。'
+      },
+      {
+        id: 3,
+        unlockStage: 2,
+        badge: '大陸と台湾の違い',
+        title: '同じ中国語でもこんなに違う！？言い方クイズ',
+        content: '大陸（普通話・簡体字）と台湾（台湾華語・繁体字）は基本は通じますが、日常単語が違うことも！\n・タクシー：大陸「出租车 (chūzūchē)」／台湾「計程車 (jìchéngchē)」\n・じゃがいも：大陸「土豆 (tǔdòu)」／台湾「馬鈴薯 (mǎlíngshǔ)」\n・バイク：大陸「摩托车」／台湾「機車 (jīchē)」\nちなみに台湾で「土豆」と言うとピーナッツのことになるので注意！'
+      },
+      {
+        id: 4,
+        unlockStage: 4,
+        badge: '現地豆知識',
+        title: '片手で10まで数えられる！？中国式ハンドサイン',
+        content: '中華圏の市場やお店では、1〜10をすべて「片手」で表現します。1〜5は日本と同じですが、6は親指と小指を立てる（アロハの形）、7は親指・人差し指・中指の3本をつまむ、8は親指と人差し指でピストルの形、9は人差し指をカギ型に曲げる、10はグーか人差し指をクロス！部活のみんなで練習してみよう！'
+      }
+    ];
+
+    /*************************************************************************
+     * 4. タブ切り替え & 各画面レンダリング
+     *************************************************************************/
+    let selectedToneBase = 'ma';
+    let toneQuizCurrent = null;
+    let toneQuizAnswered = false;
+    let minimalQuizCurrent = null;
+    let minimalQuizAnswered = false;
+    let speakingIndex = 0;
+    let isRecognizing = false;
+    let recognitionInstance = null;
+
+    function switchTab(tabName) {
+      appState.currentTab = tabName;
+      saveState();
+
+      // ナビボタンのアクティブ状態更新
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isActive = btn.dataset.tab === tabName;
+        btn.classList.toggle('text-[#1cb0f6]', isActive);
+        btn.classList.toggle('bg-sky-50', isActive);
+        btn.classList.toggle('text-gray-400', !isActive);
+      });
+
+      const main = document.getElementById('main-content');
+      if (!main) return;
+      main.scrollTop = 0;
+
+      if (tabName === 'lessons') {
+        renderLessonsTab(main);
+      } else if (tabName === 'tones') {
+        renderTonesTab(main);
+      } else if (tabName === 'speaking') {
+        renderSpeakingTab(main);
+      } else if (tabName === 'trivia') {
+        renderTriviaTab(main);
+      }
+    }
+
+    /* --- タブ1: レッスンマップ（Duolingo風） --- */
+    function renderLessonsTab(container) {
+      const totalPct = Math.round((appState.clearedStages.length / STAGES.length) * 100);
+
+      container.innerHTML = `
+        <div class="space-y-6 animate-pop">
+          <!-- 全体進捗サマリー -->
+          <div class="bg-white rounded-3xl p-4 border-2 border-gray-100 shadow-sm">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-black text-gray-700"><i class="fa-solid fa-trophy text-amber-400 mr-1.5"></i>全コース達成率</span>
+              <span class="text-xs font-black text-green-600">${appState.clearedStages.length} / ${STAGES.length} ステージ (${totalPct}%)</span>
+            </div>
+            <div class="w-full h-3 bg-gray-100 rounded-full overflow-hidden">
+              <div class="h-full bg-[#58cc02] rounded-full transition-all duration-500" style="width: ${totalPct}%;"></div>
+            </div>
+          </div>
+
+          ${UNITS.map(unit => {
+            const unitStages = STAGES.filter(s => s.unit === unit.id);
+            const unitCleared = unitStages.filter(s => appState.clearedStages.includes(s.id)).length;
+            const unitPct = Math.round((unitCleared / unitStages.length) * 100);
+
+            return `
+              <div class="space-y-5">
+                <!-- ユニットバナー -->
+                <section class="bg-gradient-to-r ${unit.gradient} rounded-3xl p-4 text-white shadow-md">
+                  <div class="flex items-center justify-between mb-2">
+                    <div>
+                      <p class="text-[11px] font-bold text-white/80">${unit.title}</p>
+                      <h2 class="text-base font-black">${unit.subtitle}</h2>
+                    </div>
+                    <div class="bg-white/20 px-3 py-1.5 rounded-2xl text-xs font-black shrink-0">
+                      ${unitPct}%
+                    </div>
+                  </div>
+                  <div class="w-full h-2.5 bg-black/20 rounded-full overflow-hidden">
+                    <div class="h-full bg-[#ffc800] rounded-full transition-all duration-500" style="width: ${unitPct}%;"></div>
+                  </div>
+                </section>
+
+                <!-- ジグザグ配置のステージマップ -->
+                <section class="py-1 flex flex-col items-center gap-6 relative">
+                  ${unitStages.map((stage, idx) => {
+                    const isCleared = appState.clearedStages.includes(stage.id);
+                    const offsetClass = idx % 3 === 1 ? 'translate-x-8' : idx % 3 === 2 ? '-translate-x-8' : '';
+                    return `
+                      <div class="flex flex-col items-center ${offsetClass}">
+                        <button onclick="startLesson(${stage.id})" class="btn-3d relative w-20 h-20 rounded-full ${stage.color} ${stage.shadow} text-white flex items-center justify-center text-2xl">
+                          <i class="fa-solid ${stage.icon}"></i>
+                          ${isCleared ? `
+                            <span class="absolute -top-1 -right-1 w-7 h-7 bg-[#ffc800] text-[#7a4f00] rounded-full border-2 border-white flex items-center justify-center text-xs font-black shadow">
+                              <i class="fa-solid fa-check"></i>
+                            </span>
+                          ` : ''}
+                        </button>
+                        <div class="mt-2 text-center bg-white px-3.5 py-1.5 rounded-2xl border-2 border-gray-100 shadow-sm">
+                          <div class="text-xs font-black text-gray-800">Stage ${stage.id}: ${stage.title}</div>
+                          <div class="text-[10px] font-bold text-gray-400">${stage.subtitle} ・ 全${stage.questions.length}問</div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </section>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    /* --- タブ2: 発音道場（四声トレーナー・半三声解説・四声クイズ・そっくり音特訓） --- */
+    function renderTonesTab(container) {
+      const items = TONE_SETS[selectedToneBase];
+      const speeds = [
+        { val: 0.55, label: '超ゆっくり' },
+        { val: 0.75, label: 'ゆっくり' },
+        { val: 0.95, label: 'ふつう' }
+      ];
+
+      container.innerHTML = `
+        <div class="space-y-5 animate-pop">
+          <!-- 再生スピード設定 -->
+          <section class="bg-white rounded-3xl p-4 border-2 border-gray-100 shadow-sm">
+            <div class="flex items-center justify-between mb-2.5">
+              <h2 class="text-sm font-black text-gray-800"><i class="fa-solid fa-gauge-high text-sky-500 mr-1.5"></i>読み上げスピード</h2>
+              <span class="text-[11px] font-extrabold text-sky-600">${appState.ttsSpeed}x</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              ${speeds.map(sp => `
+                <button onclick="setTtsSpeed(${sp.val})" class="btn-3d py-2 rounded-xl text-xs font-black ${appState.ttsSpeed === sp.val ? 'btn-blue' : 'btn-white'}">
+                  ${sp.label}
+                </button>
+              `).join('')}
+            </div>
+          </section>
+
+          <!-- 四声トレーナー -->
+          <section class="bg-white rounded-3xl p-4 border-2 border-gray-100 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 class="text-base font-black text-gray-800">四声（声調）トレーナー</h2>
+                <p class="text-[11px] font-bold text-gray-400">カードをタップして単音と2文字単語を聴き比べよう</p>
+              </div>
+            </div>
+
+            <!-- ベース音切替 -->
+            <div class="grid grid-cols-4 gap-2 mb-4">
+              ${Object.keys(TONE_SETS).map(base => `
+                <button onclick="selectToneBase('${base}')" class="btn-3d py-2 rounded-xl text-sm font-black ${selectedToneBase === base ? 'btn-green' : 'btn-white'}">
+                  ${base}
+                </button>
+              `).join('')}
+            </div>
+
+            <!-- 4つの声調カード -->
+            <div class="grid grid-cols-2 gap-3">
+              ${items.map((item, idx) => {
+                const meta = TONE_META[idx];
+                return `
+                  <div class="border-2 border-gray-100 rounded-2xl p-3 bg-gray-50/70 flex flex-col justify-between">
+                    <button onclick="playToneCard(${idx})" class="text-left w-full group">
+                      <div class="flex items-center justify-between mb-1">
+                        <span class="text-[10px] font-black px-2 py-0.5 rounded-full text-white" style="background-color: ${meta.color};">${meta.name}</span>
+                        <i class="fa-solid fa-volume-high text-gray-400 group-hover:text-sky-500 text-xs"></i>
+                      </div>
+                      <div class="flex items-baseline gap-1.5 my-1">
+                        <span class="text-2xl font-black text-gray-800">${item.hanzi}</span>
+                        <span class="text-base font-extrabold" style="color: ${meta.color};">${item.pinyin}</span>
+                      </div>
+                      <div class="text-[11px] font-bold text-gray-500 mb-1.5">${item.jp}（${meta.desc}）</div>
+                      <!-- 四声SVG曲線 -->
+                      <svg viewBox="0 0 100 64" class="w-full h-11 bg-white rounded-xl border border-gray-100">
+                        <line x1="8" y1="16" x2="92" y2="16" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="3,3" />
+                        <line x1="8" y1="34" x2="92" y2="34" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="3,3" />
+                        <line x1="8" y1="52" x2="92" y2="52" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="3,3" />
+                        <path id="tone-svg-path-${idx}" d="${meta.svgPath}" fill="none" stroke="${meta.color}" stroke-width="4.5" stroke-linecap="round" />
+                      </svg>
+                    </button>
+                    <!-- 2文字単語ボタン -->
+                    <button onclick="speakChinese('${item.word}')" class="mt-2 w-full bg-white hover:bg-sky-50 border border-gray-200 rounded-xl py-1.5 px-2 flex items-center justify-between text-left transition-colors">
+                      <div>
+                        <div class="text-xs font-black text-gray-800">${item.word} <span class="text-[10px] font-bold text-sky-600">${item.wordPinyin}</span></div>
+                        <div class="text-[10px] font-bold text-gray-400">${item.wordJp}</div>
+                      </div>
+                      <i class="fa-solid fa-play text-[10px] text-sky-500"></i>
+                    </button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- 半三声の解説カード -->
+            <div class="mt-4 bg-amber-50 border-2 border-amber-100 rounded-2xl p-3.5">
+              <div class="flex items-center gap-1.5 text-amber-800 font-black text-xs mb-1">
+                <i class="fa-solid fa-lightbulb text-amber-500"></i>
+                豆知識：なぜ第3声（mǎ）は低く短く聞こえるの？
+              </div>
+              <p class="text-[11px] font-bold text-amber-900/80 leading-relaxed">
+                教科書では「下がって上がる（214）」と習いますが、実際の会話や2文字の単語（<span class="underline">马上 mǎshàng</span> など）では、後ろを上げずに<strong>「低くグッと沈めるだけ（半三声）」</strong>で発音するのが自然です。まずは「一番低い声」と覚えよう！
+              </p>
+            </div>
+          </section>
+
+          <!-- 四声聞き分けクイズ -->
+          <section class="bg-white rounded-3xl p-4 border-2 border-gray-100 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 class="text-base font-black text-gray-800"><i class="fa-solid fa-headphones text-purple-500 mr-1.5"></i>四声聞き分けクイズ</h2>
+                <p class="text-[11px] font-bold text-gray-400">連続正解：${appState.toneQuizScore}問</p>
+              </div>
+              <div class="flex bg-gray-100 p-1 rounded-xl text-[11px] font-black">
+                <button onclick="setToneQuizMode('single')" class="px-2.5 py-1 rounded-lg transition-colors ${appState.toneQuizMode === 'single' ? 'bg-white text-purple-600 shadow-sm' : 'text-gray-400'}">単音</button>
+                <button onclick="setToneQuizMode('word')" class="px-2.5 py-1 rounded-lg transition-colors ${appState.toneQuizMode === 'word' ? 'bg-white text-purple-600 shadow-sm' : 'text-gray-400'}">2文字</button>
+              </div>
+            </div>
+            <div id="tone-quiz-box"></div>
+          </section>
+
+          <!-- そっくり音特訓（zhi/zi, chi/ci, shi/si, an/ang） -->
+          <section class="bg-white rounded-3xl p-4 border-2 border-gray-100 shadow-sm space-y-4">
+            <div>
+              <h2 class="text-base font-black text-gray-800"><i class="fa-solid fa-ear-listen text-rose-500 mr-1.5"></i>そっくり音特訓（そり舌 vs 平舌）</h2>
+              <p class="text-[11px] font-bold text-gray-400">日本人が迷いやすい音を「単音」と「単語」で聴き比べよう！</p>
+            </div>
+
+            <div class="space-y-3">
+              ${MINIMAL_PAIRS.map(pair => `
+                <div class="border-2 border-gray-100 rounded-2xl p-3 bg-gray-50/70">
+                  <div class="text-xs font-black text-gray-800 mb-1">${pair.title}</div>
+                  <p class="text-[11px] font-bold text-gray-500 mb-2.5 leading-relaxed">${pair.tip}</p>
+                  <div class="grid grid-cols-2 gap-2.5">
+                    <!-- 左側 -->
+                    <div class="bg-white border border-gray-200 rounded-xl p-2.5 space-y-1.5">
+                      <div class="text-[10px] font-black text-rose-500">${pair.left.label}</div>
+                      <button onclick="speakChinese('${pair.left.singleHanzi}')" class="btn-3d btn-white w-full py-1.5 px-2 rounded-lg flex items-center justify-between">
+                        <span class="text-xs font-black">単音: ${pair.left.singleHanzi} <span class="text-sky-600">${pair.left.singlePinyin}</span></span>
+                        <i class="fa-solid fa-volume-high text-[10px] text-sky-500"></i>
+                      </button>
+                      <button onclick="speakChinese('${pair.left.word}')" class="w-full bg-sky-50 hover:bg-sky-100 py-1.5 px-2 rounded-lg flex items-center justify-between text-left transition-colors">
+                        <div>
+                          <div class="text-xs font-black text-gray-800">${pair.left.word} <span class="text-[10px] text-sky-600">${pair.left.wordPinyin}</span></div>
+                          <div class="text-[10px] font-bold text-gray-400">${pair.left.wordJp}</div>
+                        </div>
+                        <i class="fa-solid fa-play text-[10px] text-sky-500"></i>
+                      </button>
+                    </div>
+                    <!-- 右側 -->
+                    <div class="bg-white border border-gray-200 rounded-xl p-2.5 space-y-1.5">
+                      <div class="text-[10px] font-black text-indigo-500">${pair.right.label}</div>
+                      <button onclick="speakChinese('${pair.right.singleHanzi}')" class="btn-3d btn-white w-full py-1.5 px-2 rounded-lg flex items-center justify-between">
+                        <span class="text-xs font-black">単音: ${pair.right.singleHanzi} <span class="text-sky-600">${pair.right.singlePinyin}</span></span>
+                        <i class="fa-solid fa-volume-high text-[10px] text-sky-500"></i>
+                      </button>
+                      <button onclick="speakChinese('${pair.right.word}')" class="w-full bg-indigo-50 hover:bg-indigo-100 py-1.5 px-2 rounded-lg flex items-center justify-between text-left transition-colors">
+                        <div>
+                          <div class="text-xs font-black text-gray-800">${pair.right.word} <span class="text-[10px] text-indigo-600">${pair.right.wordPinyin}</span></div>
+                          <div class="text-[10px] font-bold text-gray-400">${pair.right.wordJp}</div>
+                        </div>
+                        <i class="fa-solid fa-play text-[10px] text-indigo-500"></i>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+
+            <!-- そっくり音 聞き分けクイズ -->
+            <div class="pt-2 border-t-2 border-gray-100">
+              <div class="flex items-center justify-between mb-3">
+                <div>
+                  <h3 class="text-sm font-black text-gray-800">そっくり音 2択クイズ</h3>
+                  <p class="text-[11px] font-bold text-gray-400">連続正解：${appState.minimalQuizScore}問</p>
+                </div>
+                <div class="flex bg-gray-100 p-1 rounded-xl text-[11px] font-black">
+                  <button onclick="setMinimalQuizMode('single')" class="px-2.5 py-1 rounded-lg transition-colors ${appState.minimalQuizMode === 'single' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-400'}">単音</button>
+                  <button onclick="setMinimalQuizMode('word')" class="px-2.5 py-1 rounded-lg transition-colors ${appState.minimalQuizMode === 'word' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-400'}">単語</button>
+                </div>
+              </div>
+              <div id="minimal-quiz-box"></div>
+            </div>
+          </section>
+        </div>
+      `;
+
+      if (!toneQuizCurrent) generateToneQuiz();
+      else renderToneQuizBox();
+
+      if (!minimalQuizCurrent) generateMinimalQuiz();
+      else renderMinimalQuizBox();
+    }
+
+    function setTtsSpeed(speed) {
+      appState.ttsSpeed = speed;
+      saveState();
+      renderTonesTab(document.getElementById('main-content'));
+      showToast(`再生スピードを ${speed}x にしました`);
+    }
+
+    function selectToneBase(base) {
+      selectedToneBase = base;
+      renderTonesTab(document.getElementById('main-content'));
+    }
+
+    function playToneCard(idx) {
+      const item = TONE_SETS[selectedToneBase][idx];
+      if (!item) return;
+
+      // SVGパスアニメーションを再トリガー
+      const pathEl = document.getElementById(`tone-svg-path-${idx}`);
+      if (pathEl) {
+        pathEl.classList.remove('tone-path-animate');
+        void pathEl.offsetWidth;
+        pathEl.classList.add('tone-path-animate');
+      }
+
+      speakSingleTone(item.hanzi, item.tone);
+    }
+
+    /* 四声聞き分けクイズロジック */
+    function setToneQuizMode(mode) {
+      appState.toneQuizMode = mode;
+      saveState();
+      generateToneQuiz();
+      renderTonesTab(document.getElementById('main-content'));
+    }
+
+    function generateToneQuiz() {
+      const bases = Object.keys(TONE_SETS);
+      const base = bases[Math.floor(Math.random() * bases.length)];
+      const item = TONE_SETS[base][Math.floor(Math.random() * 4)];
+      toneQuizCurrent = { base, item };
+      toneQuizAnswered = false;
+      renderToneQuizBox();
+    }
+
+    function playToneQuizAudio() {
+      if (!toneQuizCurrent) return;
+      const { item } = toneQuizCurrent;
+      if (appState.toneQuizMode === 'single') {
+        speakSingleTone(item.hanzi, item.tone);
+      } else {
+        speakChinese(item.word);
+      }
+    }
+
+    function renderToneQuizBox(feedbackHtml = '') {
+      const box = document.getElementById('tone-quiz-box');
+      if (!box || !toneQuizCurrent) return;
+      const { base, item } = toneQuizCurrent;
+      const isSingle = appState.toneQuizMode === 'single';
+
+      box.innerHTML = `
+        <div class="bg-purple-50/70 border-2 border-purple-100 rounded-2xl p-3.5">
+          <div class="flex items-center justify-between mb-3">
+            <div class="text-xs font-black text-purple-800">
+              ${isSingle ? `ヒント：音は「${base}」（1文字の単音）` : `ヒント：先頭の音は「${base}」（2文字単語）`}
+            </div>
+            <button onclick="playToneQuizAudio()" class="btn-3d btn-blue px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5">
+              <i class="fa-solid fa-volume-high"></i> 音を聴く
+            </button>
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            ${[1, 2, 3, 4].map(t => `
+              <button onclick="answerToneQuiz(${t})" ${toneQuizAnswered ? 'disabled' : ''} class="btn-3d btn-white py-2.5 rounded-xl font-black text-xs disabled:opacity-60">
+                第${t}声
+              </button>
+            `).join('')}
+          </div>
+          ${feedbackHtml}
+        </div>
+      `;
+    }
+
+    function answerToneQuiz(selectedTone) {
+      if (!toneQuizCurrent || toneQuizAnswered) return;
+      toneQuizAnswered = true;
+      const { item } = toneQuizCurrent;
+      const isCorrect = selectedTone === item.tone;
+      const isSingle = appState.toneQuizMode === 'single';
+
+      if (isCorrect) {
+        appState.toneQuizScore += 1;
+        addXP(5);
+        playCorrectSound();
+      } else {
+        appState.toneQuizScore = 0;
+        saveState();
+        playWrongSound();
+      }
+
+      const answerLabel = isSingle
+        ? `${item.hanzi}（${item.pinyin} / ${item.jp}）`
+        : `${item.word}（${item.wordPinyin} / ${item.wordJp}）`;
+
+      const feedbackHtml = `
+        <div class="mt-3 p-3 rounded-xl ${isCorrect ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'} animate-pop">
+          <div class="font-black text-xs mb-1">
+            ${isCorrect ? '<i class="fa-solid fa-circle-check mr-1"></i>正解！ +5 XP' : `<i class="fa-solid fa-circle-xmark mr-1"></i>おしい！正解は 第${item.tone}声`}
+          </div>
+          <div class="text-xs font-bold mb-2.5">答え：${answerLabel}</div>
+          <div class="flex gap-2">
+            <button onclick="playToneQuizAudio()" class="btn-3d btn-white flex-1 py-2 rounded-xl text-xs font-black">
+              <i class="fa-solid fa-rotate-right mr-1"></i>もう一度聞く
+            </button>
+            <button onclick="nextToneQuiz()" class="btn-3d btn-green flex-1 py-2 rounded-xl text-xs font-black">
+              次の問題へ
+            </button>
+          </div>
+        </div>
+      `;
+      renderToneQuizBox(feedbackHtml);
+    }
+
+    function nextToneQuiz() {
+      generateToneQuiz();
+      setTimeout(() => playToneQuizAudio(), 150);
+    }
+
+    /* そっくり音 2択クイズロジック */
+    function setMinimalQuizMode(mode) {
+      appState.minimalQuizMode = mode;
+      saveState();
+      generateMinimalQuiz();
+      renderTonesTab(document.getElementById('main-content'));
+    }
+
+    function generateMinimalQuiz() {
+      const pair = MINIMAL_PAIRS[Math.floor(Math.random() * MINIMAL_PAIRS.length)];
+      const answerSide = Math.random() < 0.5 ? 'left' : 'right';
+      minimalQuizCurrent = { pair, answerSide };
+      minimalQuizAnswered = false;
+      renderMinimalQuizBox();
+    }
+
+    function playMinimalQuizAudio() {
+      if (!minimalQuizCurrent) return;
+      const target = minimalQuizCurrent.pair[minimalQuizCurrent.answerSide];
+      const text = appState.minimalQuizMode === 'single' ? target.singleHanzi : target.word;
+      speakChinese(text);
+    }
+
+    function renderMinimalQuizBox(feedbackHtml = '') {
+      const box = document.getElementById('minimal-quiz-box');
+      if (!box || !minimalQuizCurrent) return;
+      const { pair } = minimalQuizCurrent;
+      const isSingle = appState.minimalQuizMode === 'single';
+
+      box.innerHTML = `
+        <div class="bg-rose-50/70 border-2 border-rose-100 rounded-2xl p-3.5">
+          <div class="flex items-center justify-between mb-3">
+            <div class="text-xs font-black text-rose-800">${pair.title}</div>
+            <button onclick="playMinimalQuizAudio()" class="btn-3d btn-blue px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5">
+              <i class="fa-solid fa-volume-high"></i> 音を聴く
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="answerMinimalQuiz('left')" ${minimalQuizAnswered ? 'disabled' : ''} class="btn-3d btn-white py-3 px-2 rounded-xl text-center disabled:opacity-60">
+              <div class="text-base font-black">${isSingle ? pair.left.singlePinyin : pair.left.wordPinyin}</div>
+              <div class="text-[11px] font-bold text-gray-400">${isSingle ? pair.left.singleHanzi : pair.left.word}</div>
+            </button>
+            <button onclick="answerMinimalQuiz('right')" ${minimalQuizAnswered ? 'disabled' : ''} class="btn-3d btn-white py-3 px-2 rounded-xl text-center disabled:opacity-60">
+              <div class="text-base font-black">${isSingle ? pair.right.singlePinyin : pair.right.wordPinyin}</div>
+              <div class="text-[11px] font-bold text-gray-400">${isSingle ? pair.right.singleHanzi : pair.right.word}</div>
+            </button>
+          </div>
+          ${feedbackHtml}
+        </div>
+      `;
+    }
+
+    function answerMinimalQuiz(side) {
+      if (!minimalQuizCurrent || minimalQuizAnswered) return;
+      minimalQuizAnswered = true;
+      const { pair, answerSide } = minimalQuizCurrent;
+      const isCorrect = side === answerSide;
+      const ans = pair[answerSide];
+      const isSingle = appState.minimalQuizMode === 'single';
+
+      if (isCorrect) {
+        appState.minimalQuizScore += 1;
+        addXP(5);
+        playCorrectSound();
+      } else {
+        appState.minimalQuizScore = 0;
+        saveState();
+        playWrongSound();
+      }
+
+      const ansLabel = isSingle
+        ? `${ans.singleHanzi}（${ans.singlePinyin}）`
+        : `${ans.word}（${ans.wordPinyin} / ${ans.wordJp}）`;
+
+      const feedbackHtml = `
+        <div class="mt-3 p-3 rounded-xl ${isCorrect ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'} animate-pop">
+          <div class="font-black text-xs mb-1">
+            ${isCorrect ? '<i class="fa-solid fa-circle-check mr-1"></i>ナイス耳！正解 +5 XP' : '<i class="fa-solid fa-circle-xmark mr-1"></i>おしい！'}
+          </div>
+          <div class="text-xs font-bold mb-2.5">答え：${ans.label} → ${ansLabel}</div>
+          <div class="flex gap-2">
+            <button onclick="playMinimalQuizAudio()" class="btn-3d btn-white flex-1 py-2 rounded-xl text-xs font-black">
+              <i class="fa-solid fa-rotate-right mr-1"></i>もう一度聞く
+            </button>
+            <button onclick="nextMinimalQuiz()" class="btn-3d btn-green flex-1 py-2 rounded-xl text-xs font-black">
+              次の問題へ
+            </button>
+          </div>
+        </div>
+      `;
+      renderMinimalQuizBox(feedbackHtml);
+    }
+
+    function nextMinimalQuiz() {
+      generateMinimalQuiz();
+      setTimeout(() => playMinimalQuizAudio(), 150);
+    }
+
+    /* --- タブ3: 発音テスト（Web Speech API 音声認識） --- */
+    function renderSpeakingTab(container) {
+      const drill = SPEAKING_DRILLS[speakingIndex];
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      container.innerHTML = `
+        <div class="space-y-5 animate-pop">
+          <section class="bg-white rounded-3xl p-5 border-2 border-gray-100 shadow-sm text-center">
+            <div class="flex items-center justify-between mb-4">
+              <span class="text-[11px] font-black bg-rose-50 text-rose-600 px-3 py-1 rounded-full">
+                フレーズ ${speakingIndex + 1} / ${SPEAKING_DRILLS.length}
+              </span>
+              <div class="flex gap-1.5">
+                <button onclick="changeSpeakingDrill(-1)" class="w-8 h-8 rounded-xl bg-gray-100 text-gray-600 flex items-center justify-center">
+                  <i class="fa-solid fa-chevron-left text-xs"></i>
+                </button>
+                <button onclick="changeSpeakingDrill(1)" class="w-8 h-8 rounded-xl bg-gray-100 text-gray-600 flex items-center justify-center">
+                  <i class="fa-solid fa-chevron-right text-xs"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="py-4 px-3 bg-gray-50 rounded-2xl border-2 border-gray-100 mb-5">
+              <div class="text-3xl font-black text-gray-800 mb-1">${drill.hanzi}</div>
+              <div class="text-base font-extrabold text-sky-600 mb-1">${drill.pinyin}</div>
+              <div class="text-xs font-bold text-gray-500">${drill.jp}</div>
+              <button onclick="speakChinese('${drill.hanzi}')" class="mt-3 btn-3d btn-blue px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5">
+                <i class="fa-solid fa-volume-high"></i> お手本を聴く
+              </button>
+            </div>
+
+            ${SpeechRec ? `
+              <div class="flex flex-col items-center">
+                <button id="mic-btn" onclick="toggleSpeechRecognition()" class="btn-3d ${isRecognizing ? 'btn-red mic-recording' : 'btn-green'} w-24 h-24 rounded-full flex flex-col items-center justify-center gap-1 mb-3">
+                  <i class="fa-solid ${isRecognizing ? 'fa-stop' : 'fa-microphone'} text-3xl"></i>
+                  <span class="text-[11px] font-black">${isRecognizing ? '認識中…' : '話してみる'}</span>
+                </button>
+                <p class="text-xs font-bold text-gray-400">マイクをタップして中国語で声に出してみよう！</p>
+              </div>
+              <div id="speaking-result" class="mt-4"></div>
+            ` : `
+              <div class="bg-amber-50 border-2 border-amber-100 rounded-2xl p-4 text-left">
+                <div class="text-xs font-black text-amber-800 mb-1"><i class="fa-solid fa-circle-info mr-1"></i>音声認識について</div>
+                <p class="text-xs font-bold text-amber-900/80 leading-relaxed">
+                  お使いのブラウザはマイク音声認識に非対応のようです。Chrome または Safari で開くと発音判定が使えます。上の「お手本を聴く」でシャドーイング練習をしてみよう！
+                </p>
+              </div>
+            `}
+          </section>
+        </div>
+      `;
+    }
+
+    function changeSpeakingDrill(delta) {
+      if (isRecognizing && recognitionInstance) {
+        try { recognitionInstance.stop(); } catch (e) {}
+      }
+      isRecognizing = false;
+      speakingIndex = (speakingIndex + delta + SPEAKING_DRILLS.length) % SPEAKING_DRILLS.length;
+      renderSpeakingTab(document.getElementById('main-content'));
+    }
+
+    function toggleSpeechRecognition() {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) return;
+
+      if (isRecognizing && recognitionInstance) {
+        try { recognitionInstance.stop(); } catch (e) {}
+        isRecognizing = false;
+        renderSpeakingTab(document.getElementById('main-content'));
+        return;
+      }
+
+      try {
+        const rec = new SpeechRec();
+        rec.lang = 'zh-CN';
+        rec.interimResults = false;
+        rec.maxAlternatives = 3;
+        recognitionInstance = rec;
+        isRecognizing = true;
+        renderSpeakingTab(document.getElementById('main-content'));
+
+        rec.onresult = (event) => {
+          isRecognizing = false;
+          const drill = SPEAKING_DRILLS[speakingIndex];
+          const results = Array.from(event.results[0]).map(r => r.transcript.replace(/[。、？！，\s]/g, ''));
+          const target = drill.hanzi.replace(/[。、？！，\s]/g, '');
+          const matched = results.some(r => r.includes(target) || target.includes(r));
+
+          const resultBox = document.getElementById('speaking-result');
+          const micBtn = document.getElementById('mic-btn');
+          if (micBtn) {
+            micBtn.className = 'btn-3d btn-green w-24 h-24 rounded-full flex flex-col items-center justify-center gap-1 mb-3';
+            micBtn.innerHTML = '<i class="fa-solid fa-microphone text-3xl"></i><span class="text-[11px] font-black">話してみる</span>';
+          }
+
+          if (matched) {
+            playCorrectSound();
+            addXP(10);
+            if (resultBox) {
+              resultBox.innerHTML = `
+                <div class="bg-green-50 border-2 border-green-200 rounded-2xl p-3.5 text-green-800 animate-pop">
+                  <div class="font-black text-sm mb-1"><i class="fa-solid fa-circle-check mr-1"></i>バッチリ通じたよ！ +10 XP</div>
+                  <div class="text-xs font-bold">認識された言葉：「${results[0]}」</div>
+                </div>
+              `;
+            }
+          } else {
+            playWrongSound();
+            if (resultBox) {
+              resultBox.innerHTML = `
+                <div class="bg-orange-50 border-2 border-orange-200 rounded-2xl p-3.5 text-orange-800 animate-pop">
+                  <div class="font-black text-sm mb-1"><i class="fa-solid fa-rotate-right mr-1"></i>もう一回チャレンジ！</div>
+                  <div class="text-xs font-bold">認識された言葉：「${results[0] || '（聞き取れませんでした）'}」</div>
+                </div>
+              `;
+            }
+          }
+        };
+
+        rec.onerror = () => {
+          isRecognizing = false;
+          showToast('マイクの許可を確認してもう一度試してね');
+          renderSpeakingTab(document.getElementById('main-content'));
+        };
+
+        rec.onend = () => {
+          if (isRecognizing) {
+            isRecognizing = false;
+            renderSpeakingTab(document.getElementById('main-content'));
+          }
+        };
+
+        rec.start();
+      } catch (e) {
+        isRecognizing = false;
+        showToast('音声認識の開始に失敗しました');
+      }
+    }
+
+    /* --- タブ4: 顧問の台湾・中国コラム --- */
+    function renderTriviaTab(container) {
+      const clearedCount = appState.clearedStages.length;
+
+      container.innerHTML = `
+        <div class="space-y-4 animate-pop">
+          <div class="bg-gradient-to-r from-amber-400 to-orange-500 rounded-3xl p-4 text-white shadow-md">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-2xl">🧋</span>
+              <h2 class="text-base font-black">顧問の台湾・中国ミニコラム</h2>
+            </div>
+            <p class="text-xs font-bold text-white/90">レッスンをクリアすると、台湾留学エピソードや豆知識がどんどん開放されるよ！</p>
+          </div>
+
+          ${TRIVIA_LIST.map(item => {
+            const isUnlocked = clearedCount >= item.unlockStage;
+            if (!isUnlocked) {
+              return `
+                <div class="bg-gray-100 border-2 border-dashed border-gray-300 rounded-3xl p-4 flex items-center gap-3 text-gray-400">
+                  <div class="w-12 h-12 rounded-2xl bg-gray-200 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-lock text-lg"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-black text-gray-500">${item.badge}（ロック中）</div>
+                    <div class="text-[11px] font-bold">ステージを合計 ${item.unlockStage} つクリアすると開放！</div>
+                  </div>
+                </div>
+              `;
+            }
+            return `
+              <article class="bg-white border-2 border-gray-100 rounded-3xl p-4 shadow-sm">
+                <span class="inline-block text-[10px] font-black bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full mb-2">${item.badge}</span>
+                <h3 class="text-sm font-black text-gray-800 mb-2">${item.title}</h3>
+                <p class="text-xs font-bold text-gray-600 leading-relaxed whitespace-pre-line">${item.content}</p>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    /*************************************************************************
+     * 5. レッスン実行エンジン（Duolingo風フルスクリーンモーダル）
+     *************************************************************************/
+    let activeLesson = null;
+
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function startLesson(stageId) {
+      const stage = STAGES.find(s => s.id === stageId);
+      if (!stage) return;
+
+      activeLesson = {
+        stage,
+        qIndex: 0,
+        selectedOption: null,
+        selectedTiles: [],
+        availableTiles: [],
+        matchState: null,
+        checked: false,
+        isCorrect: false,
+        correctCount: 0
+      };
+
+      const overlay = document.getElementById('lesson-overlay');
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+      renderLessonQuestion();
+    }
+
+    function closeLesson() {
+      const overlay = document.getElementById('lesson-overlay');
+      overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
+      activeLesson = null;
+      if (appState.currentTab === 'lessons') {
+        renderLessonsTab(document.getElementById('main-content'));
+      }
+    }
+
+    function renderLessonQuestion() {
+      if (!activeLesson) return;
+      const { stage, qIndex } = activeLesson;
+      const q = stage.questions[qIndex];
+
+      activeLesson.selectedOption = null;
+      activeLesson.selectedTiles = [];
+      activeLesson.matchState = null;
+      activeLesson.checked = false;
+      if (q.type === 'order') {
+        activeLesson.availableTiles = q.tiles.map((text, idx) => ({ id: idx, text, used: false }));
+      }
+
+      const pct = Math.round((qIndex / stage.questions.length) * 100);
+      document.getElementById('lesson-progress-bar').style.width = `${pct}%`;
+      document.getElementById('lesson-step-text').textContent = `${qIndex + 1}/${stage.questions.length}`;
+
+      const body = document.getElementById('lesson-body');
+      const footer = document.getElementById('lesson-footer');
+
+      footer.className = 'p-4 border-t-2 border-gray-100 bg-white';
+      footer.innerHTML = `
+        <button id="lesson-check-btn" onclick="checkCurrentAnswer()" disabled class="btn-3d btn-green w-full py-3.5 rounded-2xl font-black text-base tracking-wider disabled:opacity-40 disabled:cursor-not-allowed">
+          確認する
+        </button>
+      `;
+
+      if (q.type === 'listen') {
+        body.innerHTML = `
+          <div class="animate-pop flex-1 flex flex-col">
+            <span class="inline-block w-fit text-[10px] font-black text-sky-600 bg-sky-50 px-2.5 py-0.5 rounded-full mb-2">リスニング</span>
+            <h2 class="text-lg font-black text-gray-800 mb-5">${q.prompt}</h2>
+            <div class="flex justify-center my-4">
+              <button onclick="speakChinese('${q.audioText}')" class="btn-3d btn-blue w-24 h-24 rounded-3xl flex flex-col items-center justify-center gap-1">
+                <i class="fa-solid fa-volume-high text-3xl"></i>
+                <span class="text-[11px] font-black">聴く</span>
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-3 mt-4">
+              ${q.options.map((opt, idx) => `
+                <button onclick="selectLessonOption(${idx})" data-opt="${idx}" class="lesson-opt btn-3d btn-white p-4 rounded-2xl text-center">
+                  <div class="text-xl font-black">${opt.hanzi}</div>
+                  <div class="text-xs font-bold text-gray-400 mt-0.5">${opt.pinyin}</div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        setTimeout(() => speakChinese(q.audioText), 250);
+      } else if (q.type === 'meaning') {
+        body.innerHTML = `
+          <div class="animate-pop flex-1 flex flex-col">
+            <span class="inline-block w-fit text-[10px] font-black text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded-full mb-2">意味を選ぼう</span>
+            <h2 class="text-lg font-black text-gray-800 mb-5">${q.prompt}</h2>
+            <div class="bg-gray-50 border-2 border-gray-100 rounded-3xl p-5 text-center mb-6">
+              <div class="text-3xl font-black text-gray-800">${q.hanzi}</div>
+              ${q.pinyin ? `<div class="text-sm font-extrabold text-sky-600 mt-1">${q.pinyin}</div>` : ''}
+              ${q.pinyin ? `
+                <button onclick="speakChinese('${q.hanzi}')" class="mt-3 inline-flex items-center gap-1.5 text-xs font-black text-sky-600 bg-sky-50 px-3 py-1.5 rounded-xl">
+                  <i class="fa-solid fa-volume-high"></i> 発音を聴く
+                </button>
+              ` : ''}
+            </div>
+            <div class="space-y-3">
+              ${q.options.map((opt, idx) => `
+                <button onclick="selectLessonOption(${idx})" data-opt="${idx}" class="lesson-opt btn-3d btn-white w-full py-3.5 px-4 rounded-2xl text-left font-extrabold text-sm">
+                  ${opt}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        if (q.pinyin) setTimeout(() => speakChinese(q.hanzi), 250);
+      } else if (q.type === 'fill') {
+        body.innerHTML = `
+          <div class="animate-pop flex-1 flex flex-col">
+            <span class="inline-block w-fit text-[10px] font-black text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-full mb-2">文法・穴埋め</span>
+            <h2 class="text-lg font-black text-gray-800 mb-3">${q.prompt}</h2>
+            <div class="bg-amber-50 border-2 border-amber-100 rounded-2xl p-4 mb-5">
+              <div class="text-xs font-bold text-amber-700 mb-2">${q.jpPrompt}</div>
+              <div class="text-2xl font-black text-gray-800 flex flex-wrap items-center gap-1">
+                <span>${q.sentenceBefore}</span>
+                <span id="fill-blank-slot" class="inline-block min-w-[60px] text-center px-3 py-0.5 border-b-4 border-sky-400 text-sky-600 bg-white rounded-lg">？</span>
+                <span>${q.sentenceAfter}</span>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              ${q.options.map((opt, idx) => `
+                <button onclick="selectFillOption(${idx})" data-opt="${idx}" class="lesson-opt btn-3d btn-white p-4 rounded-2xl text-center">
+                  <div class="text-xl font-black">${opt.hanzi}</div>
+                  <div class="text-xs font-bold text-gray-400 mt-0.5">${opt.pinyin}</div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else if (q.type === 'match') {
+        activeLesson.matchState = {
+          leftItems: shuffleArray(q.pairs.map((p, idx) => ({ id: idx, hanzi: p.hanzi, pinyin: p.pinyin }))),
+          rightItems: shuffleArray(q.pairs.map((p, idx) => ({ id: idx, jp: p.jp }))),
+          selectedLeft: null,
+          selectedRight: null,
+          matchedIds: [],
+          wrongFlash: null
+        };
+        body.innerHTML = `
+          <div class="animate-pop flex-1 flex flex-col">
+            <span class="inline-block w-fit text-[10px] font-black text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full mb-2">ペア合わせ</span>
+            <h2 class="text-lg font-black text-gray-800 mb-1">${q.prompt}</h2>
+            <p class="text-xs font-bold text-gray-400 mb-4">中国語をタップすると発音が聴けるよ！</p>
+            <div id="match-grid" class="grid grid-cols-2 gap-3 flex-1 items-start"></div>
+          </div>
+        `;
+        footer.innerHTML = `
+          <div class="text-center text-xs font-extrabold text-gray-400 py-2">
+            すべてのペアを合わせると自動でクリア！
+          </div>
+        `;
+        renderMatchGrid();
+      } else if (q.type === 'order') {
+        body.innerHTML = `
+          <div class="animate-pop flex-1 flex flex-col">
+            <span class="inline-block w-fit text-[10px] font-black text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-full mb-2">並べ替え</span>
+            <h2 class="text-lg font-black text-gray-800 mb-2">${q.prompt}</h2>
+            <div class="bg-sky-50 border-2 border-sky-100 rounded-2xl p-4 mb-5 flex items-center justify-between">
+              <span class="font-black text-base text-sky-800">${q.jpPrompt}</span>
+              <button onclick="speakChinese('${q.audioText}')" class="w-10 h-10 rounded-xl bg-white text-sky-500 shadow-sm flex items-center justify-center shrink-0" title="ヒント音声">
+                <i class="fa-solid fa-volume-high"></i>
+              </button>
+            </div>
+
+            <!-- 回答スロット -->
+            <div id="order-answer-box" class="min-h-[76px] border-2 border-dashed border-gray-300 rounded-2xl p-3 flex flex-wrap gap-2 items-center bg-gray-50 mb-6">
+              <span class="text-xs font-bold text-gray-400">下のカードをタップして並べよう</span>
+            </div>
+
+            <!-- 単語タイルプール -->
+            <div id="order-tile-pool" class="flex flex-wrap gap-2.5 justify-center"></div>
+          </div>
+        `;
+        renderOrderTiles();
+      }
+    }
+
+    function selectLessonOption(idx) {
+      if (!activeLesson || activeLesson.checked) return;
+      activeLesson.selectedOption = idx;
+
+      document.querySelectorAll('.lesson-opt').forEach(btn => {
+        btn.classList.toggle('selected', Number(btn.dataset.opt) === idx);
+      });
+
+      const checkBtn = document.getElementById('lesson-check-btn');
+      if (checkBtn) checkBtn.disabled = false;
+    }
+
+    function selectFillOption(idx) {
+      if (!activeLesson || activeLesson.checked) return;
+      const q = activeLesson.stage.questions[activeLesson.qIndex];
+      activeLesson.selectedOption = idx;
+
+      document.querySelectorAll('.lesson-opt').forEach(btn => {
+        btn.classList.toggle('selected', Number(btn.dataset.opt) === idx);
+      });
+
+      const slot = document.getElementById('fill-blank-slot');
+      if (slot && q.options[idx]) {
+        slot.textContent = q.options[idx].hanzi;
+        speakChinese(q.options[idx].hanzi);
+      }
+
+      const checkBtn = document.getElementById('lesson-check-btn');
+      if (checkBtn) checkBtn.disabled = false;
+    }
+
+    function renderMatchGrid() {
+      const grid = document.getElementById('match-grid');
+      if (!grid || !activeLesson || !activeLesson.matchState) return;
+      const ms = activeLesson.matchState;
+
+      const leftHtml = ms.leftItems.map(item => {
+        const isMatched = ms.matchedIds.includes(item.id);
+        const isSelected = ms.selectedLeft === item.id;
+        const isWrong = ms.wrongFlash && ms.wrongFlash.left === item.id;
+        let stateClass = 'btn-white';
+        if (isMatched) stateClass = 'bg-green-50 border-2 border-green-200 text-green-400 opacity-50 cursor-default shadow-none';
+        else if (isWrong) stateClass = 'bg-red-50 border-2 border-red-400 text-red-600 animate-shake';
+        else if (isSelected) stateClass = 'btn-white selected';
+
+        return `
+          <button onclick="tapMatchCard('left', ${item.id}, '${item.hanzi}')" ${isMatched ? 'disabled' : ''} class="btn-3d ${stateClass} w-full py-3.5 px-2 rounded-2xl text-center">
+            <div class="text-lg font-black leading-tight">${item.hanzi}</div>
+            <div class="text-[11px] font-bold ${isMatched ? 'text-green-400' : 'text-gray-400'} mt-0.5">${item.pinyin}</div>
+          </button>
+        `;
+      }).join('');
+
+      const rightHtml = ms.rightItems.map(item => {
+        const isMatched = ms.matchedIds.includes(item.id);
+        const isSelected = ms.selectedRight === item.id;
+        const isWrong = ms.wrongFlash && ms.wrongFlash.right === item.id;
+        let stateClass = 'btn-white';
+        if (isMatched) stateClass = 'bg-green-50 border-2 border-green-200 text-green-400 opacity-50 cursor-default shadow-none';
+        else if (isWrong) stateClass = 'bg-red-50 border-2 border-red-400 text-red-600 animate-shake';
+        else if (isSelected) stateClass = 'btn-white selected';
+
+        return `
+          <button onclick="tapMatchCard('right', ${item.id}, '')" ${isMatched ? 'disabled' : ''} class="btn-3d ${stateClass} w-full py-4 px-2 rounded-2xl text-center font-extrabold text-sm min-h-[66px] flex items-center justify-center">
+            ${item.jp}
+          </button>
+        `;
+      }).join('');
+
+      grid.innerHTML = `
+        <div class="space-y-3">${leftHtml}</div>
+        <div class="space-y-3">${rightHtml}</div>
+      `;
+    }
+
+    function tapMatchCard(side, id, hanzi) {
+      if (!activeLesson || activeLesson.checked || !activeLesson.matchState) return;
+      const ms = activeLesson.matchState;
+      if (ms.matchedIds.includes(id) || ms.wrongFlash) return;
+
+      if (side === 'left') {
+        ms.selectedLeft = id;
+        if (hanzi) speakChinese(hanzi);
+      } else {
+        ms.selectedRight = id;
+      }
+
+      if (ms.selectedLeft !== null && ms.selectedRight !== null) {
+        if (ms.selectedLeft === ms.selectedRight) {
+          playCorrectSound();
+          ms.matchedIds.push(ms.selectedLeft);
+          ms.selectedLeft = null;
+          ms.selectedRight = null;
+          renderMatchGrid();
+
+          const q = activeLesson.stage.questions[activeLesson.qIndex];
+          if (ms.matchedIds.length === q.pairs.length) {
+            activeLesson.checked = true;
+            activeLesson.isCorrect = true;
+            activeLesson.correctCount += 1;
+            const footer = document.getElementById('lesson-footer');
+            footer.className = 'p-4 border-t-2 border-green-200 bg-green-50';
+            footer.innerHTML = `
+              <div class="flex items-center gap-2 text-green-700 font-black text-base mb-1.5">
+                <i class="fa-solid fa-circle-check text-xl"></i> 全ペア達成！パーフェクト！
+              </div>
+              ${q.note ? `<div class="text-xs font-bold text-green-800/80 mb-3 leading-relaxed"><i class="fa-solid fa-lightbulb mr-1"></i>${q.note}</div>` : '<div class="mb-2"></div>'}
+              <button onclick="nextLessonStep()" class="btn-3d btn-green w-full py-3.5 rounded-2xl font-black text-base">
+                次へ進む
+              </button>
+            `;
+          }
+        } else {
+          playWrongSound();
+          ms.wrongFlash = { left: ms.selectedLeft, right: ms.selectedRight };
+          renderMatchGrid();
+          setTimeout(() => {
+            if (!activeLesson || !activeLesson.matchState) return;
+            activeLesson.matchState.wrongFlash = null;
+            activeLesson.matchState.selectedLeft = null;
+            activeLesson.matchState.selectedRight = null;
+            renderMatchGrid();
+          }, 420);
+        }
+      } else {
+        renderMatchGrid();
+      }
+    }
+
+    function renderOrderTiles() {
+      if (!activeLesson) return;
+      const q = activeLesson.stage.questions[activeLesson.qIndex];
+      const answerBox = document.getElementById('order-answer-box');
+      const poolBox = document.getElementById('order-tile-pool');
+      if (!answerBox || !poolBox) return;
+
+      if (activeLesson.selectedTiles.length === 0) {
+        answerBox.innerHTML = `<span class="text-xs font-bold text-gray-400">下のカードをタップして並べよう</span>`;
+      } else {
+        answerBox.innerHTML = activeLesson.selectedTiles.map((tile, idx) => `
+          <button onclick="removeOrderTile(${idx})" class="btn-3d btn-white selected px-3.5 py-2 rounded-xl text-center">
+            <div class="text-base font-black leading-tight">${tile.text}</div>
+            ${q.pinyinMap && q.pinyinMap[tile.text] ? `<div class="text-[10px] font-bold text-sky-600">${q.pinyinMap[tile.text]}</div>` : ''}
+          </button>
+        `).join('');
+      }
+
+      poolBox.innerHTML = activeLesson.availableTiles.map(tile => `
+        <button onclick="selectOrderTile(${tile.id})" ${tile.used ? 'disabled' : ''} class="btn-3d btn-white px-4 py-2.5 rounded-xl text-center ${tile.used ? 'opacity-25 cursor-default shadow-none' : ''}">
+          <div class="text-base font-black leading-tight">${tile.text}</div>
+          ${q.pinyinMap && q.pinyinMap[tile.text] ? `<div class="text-[10px] font-bold text-gray-400">${q.pinyinMap[tile.text]}</div>` : ''}
+        </button>
+      `).join('');
+
+      const checkBtn = document.getElementById('lesson-check-btn');
+      if (checkBtn) checkBtn.disabled = activeLesson.selectedTiles.length === 0;
+    }
+
+    function selectOrderTile(tileId) {
+      if (!activeLesson || activeLesson.checked) return;
+      const tile = activeLesson.availableTiles.find(t => t.id === tileId);
+      if (!tile || tile.used) return;
+      tile.used = true;
+      activeLesson.selectedTiles.push(tile);
+      speakChinese(tile.text);
+      renderOrderTiles();
+    }
+
+    function removeOrderTile(selectedIdx) {
+      if (!activeLesson || activeLesson.checked) return;
+      const removed = activeLesson.selectedTiles.splice(selectedIdx, 1)[0];
+      if (removed) {
+        const orig = activeLesson.availableTiles.find(t => t.id === removed.id);
+        if (orig) orig.used = false;
+      }
+      renderOrderTiles();
+    }
+
+    function checkCurrentAnswer() {
+      if (!activeLesson || activeLesson.checked) return;
+      const q = activeLesson.stage.questions[activeLesson.qIndex];
+      let isCorrect = false;
+      let correctText = '';
+
+      if (q.type === 'listen') {
+        isCorrect = activeLesson.selectedOption === q.answerIndex;
+        const ans = q.options[q.answerIndex];
+        correctText = `${ans.hanzi}（${ans.pinyin} / ${ans.jp}）`;
+      } else if (q.type === 'meaning') {
+        isCorrect = activeLesson.selectedOption === q.answerIndex;
+        correctText = q.options[q.answerIndex];
+        if (q.speakOnSelect) speakChinese(q.speakOnSelect);
+      } else if (q.type === 'fill') {
+        isCorrect = activeLesson.selectedOption === q.answerIndex;
+        const ans = q.options[q.answerIndex];
+        correctText = `${ans.hanzi}（${ans.pinyin}）`;
+        if (q.audioText) speakChinese(q.audioText);
+      } else if (q.type === 'order') {
+        const userAns = activeLesson.selectedTiles.map(t => t.text).join('');
+        const targetAns = q.answer.join('');
+        isCorrect = userAns === targetAns;
+        correctText = q.answer.join(' ');
+        if (isCorrect) speakChinese(q.audioText);
+      }
+
+      activeLesson.checked = true;
+      activeLesson.isCorrect = isCorrect;
+      if (isCorrect) {
+        activeLesson.correctCount += 1;
+        playCorrectSound();
+      } else {
+        playWrongSound();
+      }
+
+      const noteHtml = q.note
+        ? `<div class="text-xs font-bold ${isCorrect ? 'text-green-800/80' : 'text-red-800/80'} bg-white/70 rounded-xl p-2.5 mb-3 leading-relaxed"><i class="fa-solid fa-lightbulb mr-1"></i>${q.note}</div>`
+        : '';
+
+      const footer = document.getElementById('lesson-footer');
+      if (isCorrect) {
+        footer.className = 'p-4 border-t-2 border-green-200 bg-green-50';
+        footer.innerHTML = `
+          <div class="flex items-center gap-2 text-green-700 font-black text-base mb-2">
+            <i class="fa-solid fa-circle-check text-xl"></i> すごい！正解！
+          </div>
+          ${noteHtml}
+          <button onclick="nextLessonStep()" class="btn-3d btn-green w-full py-3.5 rounded-2xl font-black text-base">
+            次へ進む
+          </button>
+        `;
+      } else {
+        footer.className = 'p-4 border-t-2 border-red-200 bg-red-50';
+        footer.innerHTML = `
+          <div class="text-red-600 font-black text-sm mb-1">
+            <i class="fa-solid fa-circle-xmark mr-1"></i> おしい！正解は：
+          </div>
+          <div class="text-red-700 font-extrabold text-sm mb-2">${correctText}</div>
+          ${noteHtml}
+          <button onclick="nextLessonStep()" class="btn-3d btn-red w-full py-3.5 rounded-2xl font-black text-base">
+            次へ進む
+          </button>
+        `;
+      }
+    }
+
+    function nextLessonStep() {
+      if (!activeLesson) return;
+      activeLesson.qIndex += 1;
+      if (activeLesson.qIndex < activeLesson.stage.questions.length) {
+        renderLessonQuestion();
+      } else {
+        renderLessonComplete();
+      }
+    }
+
+    function renderLessonComplete() {
+      if (!activeLesson) return;
+      const { stage, correctCount } = activeLesson;
+      const total = stage.questions.length;
+      const accuracy = Math.round((correctCount / total) * 100);
+      const earnedXP = correctCount * 10 + 20;
+
+      if (!appState.clearedStages.includes(stage.id)) {
+        appState.clearedStages.push(stage.id);
+      }
+      addXP(earnedXP);
+      playCorrectSound();
+
+      document.getElementById('lesson-progress-bar').style.width = '100%';
+      document.getElementById('lesson-step-text').textContent = '完了!';
+
+      const body = document.getElementById('lesson-body');
+      body.innerHTML = `
+        <div class="flex-1 flex flex-col items-center justify-center text-center animate-pop">
+          <div class="text-6xl mb-4">🎉🐼🎉</div>
+          <h2 class="text-2xl font-black text-gray-800 mb-1">Stage ${stage.id} クリア！</h2>
+          <p class="text-sm font-bold text-gray-500 mb-6">${stage.title}</p>
+
+          <div class="grid grid-cols-2 gap-3 w-full mb-6">
+            <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4">
+              <div class="text-xs font-black text-amber-600 mb-1">獲得 XP</div>
+              <div class="text-2xl font-black text-amber-500">+${earnedXP}</div>
+            </div>
+            <div class="bg-green-50 border-2 border-green-200 rounded-2xl p-4">
+              <div class="text-xs font-black text-green-600 mb-1">正答率</div>
+              <div class="text-2xl font-black text-green-600">${accuracy}%</div>
+            </div>
+          </div>
+
+          <p class="text-xs font-bold text-sky-600 bg-sky-50 px-4 py-2.5 rounded-2xl">
+            <i class="fa-solid fa-book-open mr-1"></i>「顧問コラム」タブもチェックしてみよう！
+          </p>
+        </div>
+      `;
+
+      const footer = document.getElementById('lesson-footer');
+      footer.className = 'p-4 border-t-2 border-gray-100 bg-white';
+      footer.innerHTML = `
+        <button onclick="closeLesson()" class="btn-3d btn-green w-full py-3.5 rounded-2xl font-black text-base">
+          マップに戻る
+        </button>
+      `;
+    }
+
+    /*************************************************************************
+     * 6. 初期化処理
+     *************************************************************************/
+    window.onload = function () {
+      cachedZhVoice = pickBestChineseVoice();
+      updateHeaderStats();
+      switchTab(appState.currentTab || 'lessons');
+    };
+  </script>
+</body>
+</html>
