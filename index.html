@@ -212,6 +212,7 @@
      * 1. アプリの状態管理 & localStorage 永続化
      *************************************************************************/
     const STORAGE_KEY = 'pandago_cn_club_v2';
+    const isChromeOS = /CrOS/i.test(navigator.userAgent || '');
 
     const defaultState = {
       xp: 0,
@@ -221,9 +222,11 @@
       currentTab: 'lessons',
       toneQuizScore: 0,
       minimalQuizScore: 0,
-      ttsSpeed: 0.75,           // デフォルトは聞き取りやすい「ゆっくり (0.75x)」
-      toneQuizMode: 'single',   // 四声クイズ: 'single' (単音) | 'word' (2文字単語)
-      minimalQuizMode: 'single' // そっくり音クイズ: 'single' (単音) | 'word' (単語)
+      ttsSpeed: isChromeOS ? 1.0 : 0.75, // Chromebookは速度を落とすと声が低くなりやすいため1.0を標準に
+      ttsPitch: 1.0,                     // 声の高さ (1.0 / 1.15 / 1.3)
+      selectedVoiceURI: '',              // '' は自動（Google優先・eSpeak回避）
+      toneQuizMode: 'single',            // 四声クイズ: 'single' (単音) | 'word' (2文字単語)
+      minimalQuizMode: 'single'          // そっくり音クイズ: 'single' (単音) | 'word' (単語)
     };
 
     let appState = loadState();
@@ -305,27 +308,56 @@
       return audioCtx;
     }
 
+    function getChineseVoices() {
+      if (!('speechSynthesis' in window)) return [];
+      const voices = window.speechSynthesis.getVoices() || [];
+      return voices.filter(v => v.lang && v.lang.toLowerCase().replace('_', '-').startsWith('zh'));
+    }
+
     function pickBestChineseVoice() {
-      if (!('speechSynthesis' in window)) return null;
-      const voices = window.speechSynthesis.getVoices();
-      if (!voices || voices.length === 0) return null;
+      const zhVoices = getChineseVoices();
+      if (zhVoices.length === 0) return null;
 
-      const zhCN = voices.filter(v => v.lang && v.lang.toLowerCase().replace('_', '-').startsWith('zh-cn'));
-      const preferred = zhCN.find(v => /xiaoxiao|tingting|google|natural|enhanced|premium/i.test(v.name));
-      if (preferred) return preferred;
-      if (zhCN.length > 0) return zhCN[0];
+      // ユーザーが手動で声を選んでいる場合
+      if (appState.selectedVoiceURI) {
+        const manual = zhVoices.find(v => v.voiceURI === appState.selectedVoiceURI);
+        if (manual) return manual;
+      }
 
-      const anyZh = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('zh'));
-      return anyZh || null;
+      const zhCN = zhVoices.filter(v => v.lang.toLowerCase().replace('_', '-').startsWith('zh-cn'));
+      const nonEspeakCN = zhCN.filter(v => !/espeak/i.test(v.name));
+      const nonEspeakAll = zhVoices.filter(v => !/espeak/i.test(v.name));
+
+      // 1. Google 普通话 / Xiaoxiao / Tingting / Natural など高品質音声を最優先
+      const googleCN = nonEspeakCN.find(v => /google/i.test(v.name));
+      if (googleCN) return googleCN;
+
+      const premiumCN = nonEspeakCN.find(v => /xiaoxiao|tingting|natural|enhanced|premium|meijia|sinji/i.test(v.name));
+      if (premiumCN) return premiumCN;
+
+      // 2. eSpeak以外の zh-CN 音声
+      if (nonEspeakCN.length > 0) return nonEspeakCN[0];
+
+      // 3. eSpeak以外の中国語音声（Google 國語など）
+      const googleAny = nonEspeakAll.find(v => /google/i.test(v.name));
+      if (googleAny) return googleAny;
+      if (nonEspeakAll.length > 0) return nonEspeakAll[0];
+
+      // 4. どうしても見つからない場合のみフォールバック
+      return zhCN[0] || zhVoices[0];
     }
 
     if ('speechSynthesis' in window) {
       window.speechSynthesis.onvoiceschanged = () => {
         cachedZhVoice = pickBestChineseVoice();
+        if (appState.currentTab === 'tones') {
+          const voiceSelect = document.getElementById('voice-select-box');
+          if (voiceSelect) renderVoiceSelectOptions();
+        }
       };
     }
 
-    function speakChinese(text, rateOverride = null, pitchOverride = 1.0) {
+    function speakChinese(text, rateOverride = null, pitchOverride = null) {
       if (!('speechSynthesis' in window)) {
         showToast('このブラウザは音声読み上げに非対応です');
         return;
@@ -335,8 +367,8 @@
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = 'zh-CN';
         utter.rate = rateOverride !== null ? rateOverride : appState.ttsSpeed;
-        utter.pitch = pitchOverride;
-        if (!cachedZhVoice) cachedZhVoice = pickBestChineseVoice();
+        utter.pitch = pitchOverride !== null ? pitchOverride : appState.ttsPitch;
+        cachedZhVoice = pickBestChineseVoice();
         if (cachedZhVoice) utter.voice = cachedZhVoice;
         window.speechSynthesis.speak(utter);
       } catch (e) {
@@ -344,13 +376,15 @@
       }
     }
 
-    // 単音の四声再生（第3声だけ少しゆっくり・低めに調整して聞き取りやすくする）
+    // 単音の四声再生（第3声だけ少しゆっくり調整。Chromebookで低くこもりすぎないようpitchは基準値を維持）
     function speakSingleTone(hanzi, toneNum) {
       if (toneNum === 3) {
-        const slowRate = Math.max(0.45, Number((appState.ttsSpeed * 0.72).toFixed(2)));
-        speakChinese(hanzi, slowRate, 0.92);
+        const slowRate = isChromeOS
+          ? Math.max(0.75, Number((appState.ttsSpeed * 0.85).toFixed(2)))
+          : Math.max(0.45, Number((appState.ttsSpeed * 0.72).toFixed(2)));
+        speakChinese(hanzi, slowRate, appState.ttsPitch);
       } else {
-        speakChinese(hanzi, appState.ttsSpeed, 1.0);
+        speakChinese(hanzi, appState.ttsSpeed, appState.ttsPitch);
       }
     }
 
@@ -1271,29 +1305,83 @@
       `;
     }
 
-    /* --- タブ2: 発音道場（四声トレーナー・半三声解説・四声クイズ・そっくり音特訓） --- */
+    /* --- タブ2: 発音道場（音声設定・四声トレーナー・半三声解説・四声クイズ・そっくり音特訓） --- */
+    function renderVoiceSelectOptions() {
+      const sel = document.getElementById('voice-select-box');
+      if (!sel) return;
+      const voices = getChineseVoices();
+      const optionsHtml = [
+        `<option value="">自動（Google音声を優先）</option>`,
+        ...voices.map(v => {
+          const selected = appState.selectedVoiceURI === v.voiceURI ? 'selected' : '';
+          return `<option value="${v.voiceURI.replace(/"/g, '&quot;')}" ${selected}>${v.name} (${v.lang})</option>`;
+        })
+      ].join('');
+      sel.innerHTML = optionsHtml;
+    }
+
     function renderTonesTab(container) {
       const items = TONE_SETS[selectedToneBase];
       const speeds = [
         { val: 0.55, label: '超ゆっくり' },
         { val: 0.75, label: 'ゆっくり' },
-        { val: 0.95, label: 'ふつう' }
+        { val: 1.0, label: 'ふつう' }
+      ];
+      const pitches = [
+        { val: 1.0, label: 'ふつう' },
+        { val: 1.15, label: '少し高め' },
+        { val: 1.3, label: '高め' }
       ];
 
       container.innerHTML = `
         <div class="space-y-5 animate-pop">
-          <!-- 再生スピード設定 -->
-          <section class="bg-white rounded-3xl p-4 border-2 border-gray-100 shadow-sm">
-            <div class="flex items-center justify-between mb-2.5">
-              <h2 class="text-sm font-black text-gray-800"><i class="fa-solid fa-gauge-high text-sky-500 mr-1.5"></i>読み上げスピード</h2>
-              <span class="text-[11px] font-extrabold text-sky-600">${appState.ttsSpeed}x</span>
+          <!-- 音声設定（スピード・声の高さ・声質） -->
+          <section class="bg-white rounded-3xl p-4 border-2 border-gray-100 shadow-sm space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-black text-gray-800"><i class="fa-solid fa-sliders text-sky-500 mr-1.5"></i>音声設定（Chromebook対策）</h2>
+              <button onclick="speakChinese('你好')" class="text-[11px] font-black text-sky-600 bg-sky-50 px-2.5 py-1 rounded-xl hover:bg-sky-100">
+                <i class="fa-solid fa-volume-high mr-1"></i>テスト再生
+              </button>
             </div>
-            <div class="grid grid-cols-3 gap-2">
-              ${speeds.map(sp => `
-                <button onclick="setTtsSpeed(${sp.val})" class="btn-3d py-2 rounded-xl text-xs font-black ${appState.ttsSpeed === sp.val ? 'btn-blue' : 'btn-white'}">
-                  ${sp.label}
-                </button>
-              `).join('')}
+
+            <!-- スピード -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-extrabold text-gray-500">スピード</span>
+                <span class="text-[11px] font-extrabold text-sky-600">${appState.ttsSpeed}x</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                ${speeds.map(sp => `
+                  <button onclick="setTtsSpeed(${sp.val})" class="btn-3d py-2 rounded-xl text-xs font-black ${appState.ttsSpeed === sp.val ? 'btn-blue' : 'btn-white'}">
+                    ${sp.label}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- 声の高さ -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-extrabold text-gray-500">声の高さ（低いときは「高め」に）</span>
+                <span class="text-[11px] font-extrabold text-sky-600">${appState.ttsPitch}</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                ${pitches.map(p => `
+                  <button onclick="setTtsPitch(${p.val})" class="btn-3d py-2 rounded-xl text-xs font-black ${appState.ttsPitch === p.val ? 'btn-blue' : 'btn-white'}">
+                    ${p.label}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- 声の選択 -->
+            <div>
+              <label for="voice-select-box" class="block text-[11px] font-extrabold text-gray-500 mb-1.5">読み上げ音声（声質）</label>
+              <select id="voice-select-box" onchange="setSelectedVoice(this.value)" class="w-full bg-gray-50 border-2 border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:outline-none focus:border-sky-400">
+              </select>
+              <p class="mt-1.5 text-[10px] font-bold text-gray-400 leading-relaxed">
+                ※Chromebookで声が低くこもるときは、上で「Google 普通话」を選ぶか、スピード「ふつう」・高さ「高め」にして試してみてね！
+              </p>
             </div>
           </section>
 
@@ -1445,6 +1533,8 @@
         </div>
       `;
 
+      renderVoiceSelectOptions();
+
       if (!toneQuizCurrent) generateToneQuiz();
       else renderToneQuizBox();
 
@@ -1457,6 +1547,23 @@
       saveState();
       renderTonesTab(document.getElementById('main-content'));
       showToast(`再生スピードを ${speed}x にしました`);
+      speakChinese('你好');
+    }
+
+    function setTtsPitch(pitch) {
+      appState.ttsPitch = pitch;
+      saveState();
+      renderTonesTab(document.getElementById('main-content'));
+      showToast(`声の高さを ${pitch} にしました`);
+      speakChinese('你好');
+    }
+
+    function setSelectedVoice(uri) {
+      appState.selectedVoiceURI = uri;
+      cachedZhVoice = pickBestChineseVoice();
+      saveState();
+      showToast('読み上げ音声を変更しました');
+      speakChinese('你好');
     }
 
     function selectToneBase(base) {
