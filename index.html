@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="referrer" content="no-referrer" />
   <title>PandaGo! - 中国語クラブ学習アプリ</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -222,6 +223,7 @@
       currentTab: 'lessons',
       toneQuizScore: 0,
       minimalQuizScore: 0,
+      useOnlineVoice: true,              // ネット上の自然な中国語音声を優先（Chromebook対策）
       ttsSpeed: isChromeOS ? 1.0 : 0.75, // Chromebookは速度を落とすと声が低くなりやすいため1.0を標準に
       ttsPitch: 1.0,                     // 声の高さ (1.0 / 1.15 / 1.3)
       selectedVoiceURI: '',              // '' は自動（Google優先・eSpeak回避）
@@ -292,72 +294,73 @@
     }
 
     /*************************************************************************
-     * 2. 音声合成（中国語普通話 TTS） & Web Audio API 効果音
+     * 2. 音声合成（ネット自然な音声 ＋ 端末TTSフォールバック） & Web Audio API 効果音
      *************************************************************************/
     let cachedZhVoice = null;
     let audioCtx = null;
+    let currentOnlineAudio = null;
+    let speechRequestId = 0;
 
     function getAudioContext() {
-      if (!audioCtx) {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (AudioContextClass) audioCtx = new AudioContextClass();
-      }
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
       return audioCtx;
     }
 
     function getChineseVoices() {
       if (!('speechSynthesis' in window)) return [];
       const voices = window.speechSynthesis.getVoices() || [];
-      return voices.filter(v => v.lang && v.lang.toLowerCase().replace('_', '-').startsWith('zh'));
+      return voices.filter(v => (v.lang || '').toLowerCase().startsWith('zh'));
     }
 
     function pickBestChineseVoice() {
       const zhVoices = getChineseVoices();
-      if (zhVoices.length === 0) return null;
+      if (!zhVoices.length) return null;
 
-      // ユーザーが手動で声を選んでいる場合
       if (appState.selectedVoiceURI) {
-        const manual = zhVoices.find(v => v.voiceURI === appState.selectedVoiceURI);
-        if (manual) return manual;
+        const matched = zhVoices.find(v => v.voiceURI === appState.selectedVoiceURI);
+        if (matched) return matched;
       }
 
-      const zhCN = zhVoices.filter(v => v.lang.toLowerCase().replace('_', '-').startsWith('zh-cn'));
-      const nonEspeakCN = zhCN.filter(v => !/espeak/i.test(v.name));
-      const nonEspeakAll = zhVoices.filter(v => !/espeak/i.test(v.name));
+      // Chromebookの低いロボット音声（eSpeak）を避け、Google・自然な普通話音声を優先
+      const scored = zhVoices.map(v => {
+        const name = (v.name || '').toLowerCase();
+        const lang = (v.lang || '').toLowerCase();
+        let score = 0;
+        if (lang === 'zh-cn' || lang === 'zh_cn') score += 30;
+        else if (lang.startsWith('zh')) score += 10;
+        if (name.includes('google')) score += 50;
+        if (name.includes('natural') || name.includes('xiaoxiao') || name.includes('tingting') || name.includes('meijia') || name.includes('普通话')) score += 40;
+        if (name.includes('espeak') || name.includes('android')) score -= 60;
+        return { voice: v, score };
+      }).sort((a, b) => b.score - a.score);
 
-      // 1. Google 普通话 / Xiaoxiao / Tingting / Natural など高品質音声を最優先
-      const googleCN = nonEspeakCN.find(v => /google/i.test(v.name));
-      if (googleCN) return googleCN;
-
-      const premiumCN = nonEspeakCN.find(v => /xiaoxiao|tingting|natural|enhanced|premium|meijia|sinji/i.test(v.name));
-      if (premiumCN) return premiumCN;
-
-      // 2. eSpeak以外の zh-CN 音声
-      if (nonEspeakCN.length > 0) return nonEspeakCN[0];
-
-      // 3. eSpeak以外の中国語音声（Google 國語など）
-      const googleAny = nonEspeakAll.find(v => /google/i.test(v.name));
-      if (googleAny) return googleAny;
-      if (nonEspeakAll.length > 0) return nonEspeakAll[0];
-
-      // 4. どうしても見つからない場合のみフォールバック
-      return zhCN[0] || zhVoices[0];
+      return scored[0].voice;
     }
 
     if ('speechSynthesis' in window) {
       window.speechSynthesis.onvoiceschanged = () => {
         cachedZhVoice = pickBestChineseVoice();
-        if (appState.currentTab === 'tones') {
-          const voiceSelect = document.getElementById('voice-select-box');
-          if (voiceSelect) renderVoiceSelectOptions();
-        }
+        renderVoiceSelectOptions();
       };
     }
 
-    function speakChinese(text, rateOverride = null, pitchOverride = null) {
+    function stopAllSpeech() {
+      if (currentOnlineAudio) {
+        try {
+          currentOnlineAudio.pause();
+          currentOnlineAudio.src = '';
+        } catch (e) {}
+        currentOnlineAudio = null;
+      }
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+    }
+
+    function speakLocalChinese(text, rateOverride = null, pitchOverride = null) {
       if (!('speechSynthesis' in window)) {
         showToast('このブラウザは音声読み上げに非対応です');
         return;
@@ -373,6 +376,66 @@
         window.speechSynthesis.speak(utter);
       } catch (e) {
         showToast('音声の再生に失敗しました');
+      }
+    }
+
+    function playOnlineUrlsSequentially(urls, index, rate, reqId, fallbackFn) {
+      if (reqId !== speechRequestId) return;
+      if (index >= urls.length) {
+        fallbackFn();
+        return;
+      }
+
+      const audio = new Audio(urls[index]);
+      audio.playbackRate = Math.min(1.5, Math.max(0.55, rate));
+      audio.preservesPitch = true;
+      currentOnlineAudio = audio;
+
+      let settled = false;
+      const tryNext = () => {
+        if (settled || reqId !== speechRequestId) return;
+        settled = true;
+        playOnlineUrlsSequentially(urls, index + 1, rate, reqId, fallbackFn);
+      };
+
+      // ネットワーク遮断等で応答がない場合のタイムアウト
+      const timeoutId = setTimeout(tryNext, 3500);
+
+      audio.onplaying = () => {
+        clearTimeout(timeoutId);
+      };
+      audio.onerror = () => {
+        clearTimeout(timeoutId);
+        tryNext();
+      };
+
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          clearTimeout(timeoutId);
+          tryNext();
+        });
+      }
+    }
+
+    function speakChinese(text, rateOverride = null, pitchOverride = null) {
+      stopAllSpeech();
+      const reqId = ++speechRequestId;
+      const rate = rateOverride !== null ? rateOverride : appState.ttsSpeed;
+
+      if (appState.useOnlineVoice) {
+        const encoded = encodeURIComponent(text);
+        const urls = [
+          `https://dict.youdao.com/dictvoice?audio=${encoded}&le=zh`,
+          `https://translate.google.com/translate_tts?ie=UTF-8&tl=zh-CN&client=tw-ob&q=${encoded}`
+        ];
+        playOnlineUrlsSequentially(urls, 0, rate, reqId, () => {
+          if (reqId === speechRequestId) {
+            speakLocalChinese(text, rateOverride, pitchOverride);
+          }
+        });
+      } else {
+        speakLocalChinese(text, rateOverride, pitchOverride);
       }
     }
 
@@ -1344,6 +1407,24 @@
               </button>
             </div>
 
+            <!-- 音声エンジン切替（ネット自然な声 vs 端末標準） -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[11px] font-extrabold text-gray-500">音声の種類（Chromebookはネット音声がおすすめ！）</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="setUseOnlineVoice(true)" class="btn-3d py-2.5 px-2 rounded-xl text-xs font-black ${appState.useOnlineVoice ? 'btn-green' : 'btn-white'}">
+                  <i class="fa-solid fa-globe mr-1"></i>自然なネット音声
+                </button>
+                <button onclick="setUseOnlineVoice(false)" class="btn-3d py-2.5 px-2 rounded-xl text-xs font-black ${!appState.useOnlineVoice ? 'btn-blue' : 'btn-white'}">
+                  <i class="fa-solid fa-laptop mr-1"></i>端末の標準音声
+                </button>
+              </div>
+              <p class="mt-1.5 text-[10px] font-bold text-gray-400 leading-relaxed">
+                ※学校のフィルタ等でネット音声が鳴らない場合は、自動で端末の標準音声に切り替わります。
+              </p>
+            </div>
+
             <!-- スピード -->
             <div>
               <div class="flex items-center justify-between mb-1.5">
@@ -1375,13 +1456,10 @@
             </div>
 
             <!-- 声の選択 -->
-            <div>
-              <label for="voice-select-box" class="block text-[11px] font-extrabold text-gray-500 mb-1.5">読み上げ音声（声質）</label>
+            <div class="${appState.useOnlineVoice ? 'opacity-50' : ''}">
+              <label for="voice-select-box" class="block text-[11px] font-extrabold text-gray-500 mb-1.5">端末の読み上げ音声（標準音声モード時のみ）</label>
               <select id="voice-select-box" onchange="setSelectedVoice(this.value)" class="w-full bg-gray-50 border-2 border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-700 focus:outline-none focus:border-sky-400">
               </select>
-              <p class="mt-1.5 text-[10px] font-bold text-gray-400 leading-relaxed">
-                ※Chromebookで声が低くこもるときは、上で「Google 普通话」を選ぶか、スピード「ふつう」・高さ「高め」にして試してみてね！
-              </p>
             </div>
           </section>
 
@@ -1540,6 +1618,14 @@
 
       if (!minimalQuizCurrent) generateMinimalQuiz();
       else renderMinimalQuizBox();
+    }
+
+    function setUseOnlineVoice(useOnline) {
+      appState.useOnlineVoice = useOnline;
+      saveState();
+      renderTonesTab(document.getElementById('main-content'));
+      showToast(useOnline ? '自然なネット音声に切り替えました' : '端末の標準音声に切り替えました');
+      speakChinese('你好');
     }
 
     function setTtsSpeed(speed) {
