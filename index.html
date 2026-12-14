@@ -120,6 +120,14 @@
       75% { transform: translateX(5px); }
     }
     .animate-shake { animation: shake 0.28s ease-in-out; }
+
+    /* パンダタップ時のジャンプアニメーション */
+    @keyframes pandaBounce {
+      0%, 100% { transform: translateY(0) scale(1); }
+      35% { transform: translateY(-10px) scale(1.06); }
+      65% { transform: translateY(0) scale(0.96); }
+    }
+    .animate-panda-bounce { animation: pandaBounce 0.45s ease-in-out; }
   </style>
 </head>
 <body class="min-h-screen flex justify-center">
@@ -188,6 +196,9 @@
         <div class="flex-1 h-4 bg-gray-200 rounded-full overflow-hidden">
           <div id="lesson-progress-bar" class="h-full bg-[#58cc02] transition-all duration-300 rounded-full" style="width: 0%;"></div>
         </div>
+        <div id="lesson-combo-badge" class="hidden items-center gap-1 bg-orange-100 text-orange-600 px-2.5 py-1 rounded-full text-xs font-black shrink-0 animate-pop">
+          <i class="fa-solid fa-fire"></i><span id="lesson-combo-num">0</span>
+        </div>
         <span id="lesson-step-text" class="text-xs font-extrabold text-gray-400">1/6</span>
       </div>
 
@@ -222,7 +233,11 @@
       clearedStages: [],
       currentTab: 'lessons',
       toneQuizScore: 0,
+      bestToneQuizScore: 0,
       minimalQuizScore: 0,
+      bestMinimalQuizScore: 0,
+      currentCombo: 0,                   // レッスンの現在の連続正解数
+      bestCombo: 0,                      // レッスンの最高連続正解記録
       useOnlineVoice: true,              // ネット上の自然な中国語音声を優先（Chromebook対策）
       ttsSpeed: isChromeOS ? 1.0 : 0.75, // Chromebookは速度を落とすと声が低くなりやすいため1.0を標準に
       ttsPitch: 1.0,                     // 声の高さ (1.0 / 1.15 / 1.3)
@@ -1259,6 +1274,196 @@
       }
     ];
 
+    /* パンダ成長ステージ定義（XPに応じて進化） */
+    const PANDA_STAGES = [
+      {
+        level: 1, minXP: 0, name: '赤ちゃんパンダ', badge: 'よちよち入門',
+        cheers: [
+          { zh: '你好', py: 'nǐ hǎo', jp: 'こんにちは！いっしょにがんばろう！' },
+          { zh: '加油', py: 'jiāyóu', jp: 'ファイト！少しずつでOKだよ！' }
+        ]
+      },
+      {
+        level: 2, minXP: 50, name: 'ちびパンダ', badge: '笹もぐもぐ期',
+        cheers: [
+          { zh: '很好', py: 'hěn hǎo', jp: 'すごくいい調子！笹がおいしい！' },
+          { zh: '继续加油', py: 'jìxù jiāyóu', jp: 'この調子でファイト！' }
+        ]
+      },
+      {
+        level: 3, minXP: 150, name: 'はちまきパンダ', badge: '特訓モード',
+        cheers: [
+          { zh: '太棒了', py: 'tài bàng le', jp: '最高だね！どんどん覚えてるよ！' },
+          { zh: '没问题', py: 'méi wèntí', jp: 'きみなら絶対大丈夫！' }
+        ]
+      },
+      {
+        level: 4, minXP: 300, name: 'タピオカパンダ', badge: '台湾カフェ常連',
+        cheers: [
+          { zh: '珍珠奶茶很好喝', py: 'zhēnzhū nǎichá hěn hǎohē', jp: 'タピオカ飲みながら復習しよう！' },
+          { zh: '厉害', py: 'lìhai', jp: 'すごい実力がついてきたね！' }
+        ]
+      },
+      {
+        level: 5, minXP: 500, name: 'カンフーパンダ', badge: '発音の達人',
+        cheers: [
+          { zh: '你真厉害', py: 'nǐ zhēn lìhai', jp: 'キミは本当にすごい！達人級だ！' },
+          { zh: '天天向上', py: 'tiāntiān xiàngshàng', jp: '日々成長しているね！' }
+        ]
+      },
+      {
+        level: 6, minXP: 800, name: 'マスターパンダ', badge: '中国語部エース',
+        cheers: [
+          { zh: '你是中国语大师', py: 'nǐ shì Zhōngwén dàshī', jp: 'きみは中国語マスターだ！' },
+          { zh: '我们一起去台湾吧', py: 'wǒmen yìqǐ qù Táiwān ba', jp: 'いつでも現地デビューできるね！' }
+        ]
+      }
+    ];
+
+    function getPandaInfo(xp) {
+      let current = PANDA_STAGES[0];
+      let next = PANDA_STAGES[1] || null;
+      for (let i = 0; i < PANDA_STAGES.length; i++) {
+        if (xp >= PANDA_STAGES[i].minXP) {
+          current = PANDA_STAGES[i];
+          next = PANDA_STAGES[i + 1] || null;
+        }
+      }
+      let pct = 100;
+      let toNext = 0;
+      if (next) {
+        const range = next.minXP - current.minXP;
+        const gained = xp - current.minXP;
+        pct = Math.min(100, Math.max(0, Math.round((gained / range) * 100)));
+        toNext = Math.max(0, next.minXP - xp);
+      }
+      return { current, next, pct, toNext };
+    }
+
+    function renderPandaSVG(level, sizeClass = 'w-20 h-20') {
+      // レベルごとの装飾（よだれかけ・笹・はちまき・タピオカ・カンフー帯・王冠）
+      let bgAura = '';
+      let headAccessory = '';
+      let bodyAccessory = '';
+
+      if (level === 1) {
+        // 赤ちゃん：水色のよだれかけ
+        bodyAccessory = `
+          <path d="M 38 72 Q 50 86 62 72 L 58 84 Q 50 88 42 84 Z" fill="#38bdf8" />
+          <circle cx="50" cy="79" r="2.2" fill="#fff" />
+        `;
+      } else if (level === 2) {
+        // ちびパンダ：緑の笹の葉
+        bodyAccessory = `
+          <line x1="72" y1="86" x2="84" y2="56" stroke="#22c55e" stroke-width="3.2" stroke-linecap="round" />
+          <ellipse cx="86" cy="54" rx="7" ry="3.2" transform="rotate(-25 86 54)" fill="#4ade80" />
+          <ellipse cx="80" cy="65" rx="6" ry="2.8" transform="rotate(20 80 65)" fill="#22c55e" />
+        `;
+      } else if (level === 3) {
+        // はちまきパンダ：赤い必勝はちまき
+        headAccessory = `
+          <path d="M 27 36 Q 50 30 73 36 L 74 42 Q 50 36 26 42 Z" fill="#ef4444" />
+          <circle cx="50" cy="36.5" r="3.5" fill="#fef08a" />
+          <path d="M 73 39 L 83 34 M 73 41 L 82 44" stroke="#ef4444" stroke-width="3" stroke-linecap="round" />
+        `;
+      } else if (level === 4) {
+        // タピオカパンダ：タピオカミルクティー持ち
+        bodyAccessory = `
+          <line x1="80" y1="53" x2="77" y2="68" stroke="#334155" stroke-width="3" stroke-linecap="round" />
+          <path d="M 70 65 L 86 65 L 83 87 L 73 87 Z" fill="#fcd34d" stroke="#b45309" stroke-width="1.8" />
+          <rect x="69" y="63" width="18" height="3.5" rx="1.5" fill="#f59e0b" />
+          <circle cx="75.5" cy="83" r="1.8" fill="#451a03" />
+          <circle cx="79.5" cy="84" r="1.8" fill="#451a03" />
+          <circle cx="81" cy="80" r="1.8" fill="#451a03" />
+        `;
+      } else if (level === 5) {
+        // カンフーパンダ：赤いカンフー道着＆帯
+        headAccessory = `
+          <path d="M 27 35 Q 50 29 73 35 L 74 40 Q 50 34 26 40 Z" fill="#f59e0b" />
+        `;
+        bodyAccessory = `
+          <path d="M 33 74 Q 50 82 67 74 L 69 89 L 31 89 Z" fill="#dc2626" />
+          <rect x="33" y="81" width="34" height="4.5" rx="2" fill="#facc15" />
+          <circle cx="50" cy="83.2" r="3" fill="#b91c1c" />
+        `;
+      } else if (level >= 6) {
+        // マスターパンダ：キラキラオーラ＆王冠＆ゴールドマント
+        bgAura = `
+          <circle cx="50" cy="52" r="44" fill="#fef9c3" opacity="0.7" />
+          <text x="12" y="24" font-size="11">✨</text>
+          <text x="79" y="25" font-size="11">✨</text>
+        `;
+        headAccessory = `
+          <path d="M 35 28 L 39 14 L 46 22 L 50 11 L 54 22 L 61 14 L 65 28 Z" fill="#facc15" stroke="#ca8a04" stroke-width="1.8" stroke-linejoin="round" />
+          <circle cx="50" cy="22" r="2.2" fill="#ef4444" />
+        `;
+        bodyAccessory = `
+          <path d="M 34 73 Q 50 83 66 73 L 70 90 L 30 90 Z" fill="#2563eb" />
+          <path d="M 44 77 L 50 86 L 56 77" fill="none" stroke="#facc15" stroke-width="2.5" stroke-linecap="round" />
+        `;
+      }
+
+      return `
+        <svg viewBox="0 0 100 100" class="${sizeClass} select-none" aria-hidden="true">
+          ${bgAura}
+          <!-- 体 -->
+          <ellipse cx="50" cy="80" rx="22" ry="15" fill="#ffffff" stroke="#1f2937" stroke-width="2.5" />
+          <!-- 手 -->
+          <ellipse cx="29" cy="76" rx="7" ry="5" transform="rotate(-25 29 76)" fill="#1f2937" />
+          <ellipse cx="71" cy="76" rx="7" ry="5" transform="rotate(25 71 76)" fill="#1f2937" />
+          <!-- 耳 -->
+          <circle cx="29" cy="29" r="9.5" fill="#1f2937" />
+          <circle cx="71" cy="29" r="9.5" fill="#1f2937" />
+          <!-- 顔 -->
+          <ellipse cx="50" cy="50" rx="26" ry="23" fill="#ffffff" stroke="#1f2937" stroke-width="2.5" />
+          <!-- 目の周りの黒模様 -->
+          <ellipse cx="39" cy="49" rx="6.5" ry="7.8" transform="rotate(-14 39 49)" fill="#1f2937" />
+          <ellipse cx="61" cy="49" rx="6.5" ry="7.8" transform="rotate(14 61 49)" fill="#1f2937" />
+          <!-- 瞳 -->
+          <circle cx="40.2" cy="47.5" r="2.2" fill="#ffffff" />
+          <circle cx="59.8" cy="47.5" r="2.2" fill="#ffffff" />
+          <!-- ほっぺ -->
+          <ellipse cx="31" cy="57" rx="4" ry="2.4" fill="#fda4af" opacity="0.85" />
+          <ellipse cx="69" cy="57" rx="4" ry="2.4" fill="#fda4af" opacity="0.85" />
+          <!-- 鼻と口 -->
+          <ellipse cx="50" cy="55.5" rx="3.8" ry="2.5" fill="#1f2937" />
+          <path d="M 45.5 60 Q 50 64 54.5 60" fill="none" stroke="#1f2937" stroke-width="2.2" stroke-linecap="round" />
+          ${headAccessory}
+          ${bodyAccessory}
+        </svg>
+      `;
+    }
+
+    let showPandaZukan = false;
+    let pandaSpeechText = null;
+
+    function tapPanda() {
+      const info = getPandaInfo(appState.xp);
+      const cheers = info.current.cheers;
+      const pick = cheers[Math.floor(Math.random() * cheers.length)];
+      pandaSpeechText = pick;
+
+      const avatar = document.getElementById('panda-avatar-btn');
+      if (avatar) {
+        avatar.classList.remove('animate-panda-bounce');
+        void avatar.offsetWidth;
+        avatar.classList.add('animate-panda-bounce');
+      }
+
+      const bubble = document.getElementById('panda-speech-bubble');
+      if (bubble) {
+        bubble.innerHTML = `<span class="text-sky-600 font-black">${pick.zh}</span> <span class="text-[10px] text-gray-400">(${pick.py})</span><br>${pick.jp}`;
+        bubble.classList.remove('hidden');
+      }
+
+      speakChinese(pick.zh);
+    }
+
+    function togglePandaZukan() {
+      showPandaZukan = !showPandaZukan;
+      renderLessonsTab(document.getElementById('main-content'));
+    }
+
     /*************************************************************************
      * 4. タブ切り替え & 各画面レンダリング
      *************************************************************************/
@@ -1301,19 +1506,86 @@
     /* --- タブ1: レッスンマップ（Duolingo風） --- */
     function renderLessonsTab(container) {
       const totalPct = Math.round((appState.clearedStages.length / STAGES.length) * 100);
+      const panda = getPandaInfo(appState.xp);
 
       container.innerHTML = `
         <div class="space-y-6 animate-pop">
-          <!-- 全体進捗サマリー -->
-          <div class="bg-white rounded-3xl p-4 border-2 border-gray-100 shadow-sm">
-            <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-black text-gray-700"><i class="fa-solid fa-trophy text-amber-400 mr-1.5"></i>全コース達成率</span>
-              <span class="text-xs font-black text-green-600">${appState.clearedStages.length} / ${STAGES.length} ステージ (${totalPct}%)</span>
+          <!-- マイパンダ育成カード & 連続正解レコード -->
+          <section class="bg-white rounded-3xl p-4 border-2 border-green-100 shadow-sm space-y-3">
+            <div class="flex items-center gap-3">
+              <button id="panda-avatar-btn" onclick="tapPanda()" class="relative shrink-0 bg-green-50/80 hover:bg-green-100/70 rounded-2xl p-1.5 border-2 border-green-100 transition-colors" title="タップして応援してもらおう！">
+                ${renderPandaSVG(panda.current.level, 'w-20 h-20')}
+                <span class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 bg-[#58cc02] text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-sm whitespace-nowrap">
+                  Lv.${panda.current.level}
+                </span>
+              </button>
+
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-[10px] font-black bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">${panda.current.badge}</span>
+                  <button onclick="togglePandaZukan()" class="text-[10px] font-black text-sky-600 hover:underline">
+                    <i class="fa-solid fa-paw mr-0.5"></i>${showPandaZukan ? '図鑑をとじる' : '成長図鑑'}
+                  </button>
+                </div>
+                <h2 class="text-base font-black text-gray-800 mt-1 leading-tight">${panda.current.name}</h2>
+
+                <!-- 次の進化までのXPバー -->
+                <div class="mt-2">
+                  <div class="flex items-center justify-between text-[10px] font-extrabold text-gray-500 mb-1">
+                    <span>${panda.next ? `次の進化まで あと ${panda.toNext} XP` : '最高ランク達成！👑'}</span>
+                    <span class="text-green-600">${panda.pct}%</span>
+                  </div>
+                  <div class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
+                    <div class="h-full bg-gradient-to-r from-[#58cc02] to-[#ffc800] rounded-full transition-all duration-500" style="width: ${panda.pct}%;"></div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="w-full h-3 bg-gray-100 rounded-full overflow-hidden">
-              <div class="h-full bg-[#58cc02] rounded-full transition-all duration-500" style="width: ${totalPct}%;"></div>
+
+            <!-- パンダの応援吹き出し -->
+            <div id="panda-speech-bubble" class="${pandaSpeechText ? '' : 'hidden'} bg-sky-50 border border-sky-100 rounded-2xl px-3 py-2 text-xs font-bold text-gray-700 leading-snug animate-pop">
+              ${pandaSpeechText ? `<span class="text-sky-600 font-black">${pandaSpeechText.zh}</span> <span class="text-[10px] text-gray-400">(${pandaSpeechText.py})</span><br>${pandaSpeechText.jp}` : ''}
             </div>
-          </div>
+            ${!pandaSpeechText ? `<p class="text-[10px] font-bold text-gray-400 text-center -mt-1">👆 パンダをタップすると中国語で応援してくれるよ！</p>` : ''}
+
+            <!-- 連続正解（コンボ）＆達成率ミニレコード -->
+            <div class="grid grid-cols-3 gap-2 pt-1">
+              <div class="bg-orange-50/90 border border-orange-100 rounded-2xl py-2 px-2 text-center">
+                <div class="text-[10px] font-black text-orange-500">今の連続正解</div>
+                <div class="text-base font-black text-orange-600 mt-0.5"><i class="fa-solid fa-fire mr-0.5 text-xs"></i>${appState.currentCombo}</div>
+              </div>
+              <div class="bg-amber-50/90 border border-amber-100 rounded-2xl py-2 px-2 text-center">
+                <div class="text-[10px] font-black text-amber-600">最高連続正解</div>
+                <div class="text-base font-black text-amber-600 mt-0.5"><i class="fa-solid fa-crown mr-0.5 text-xs"></i>${appState.bestCombo}</div>
+              </div>
+              <div class="bg-green-50/90 border border-green-100 rounded-2xl py-2 px-2 text-center">
+                <div class="text-[10px] font-black text-green-600">ステージ達成</div>
+                <div class="text-base font-black text-green-600 mt-0.5">${totalPct}%</div>
+              </div>
+            </div>
+
+            <!-- パンダ成長図鑑（トグル表示） -->
+            ${showPandaZukan ? `
+              <div class="pt-3 border-t-2 border-gray-100 animate-pop">
+                <div class="text-xs font-black text-gray-700 mb-2"><i class="fa-solid fa-book-bookmark text-green-500 mr-1"></i>パンダ成長図鑑（全6段階）</div>
+                <div class="grid grid-cols-3 gap-2">
+                  ${PANDA_STAGES.map(st => {
+                    const unlocked = appState.xp >= st.minXP;
+                    const isCurrent = panda.current.level === st.level;
+                    return `
+                      <div class="rounded-2xl p-2 text-center border-2 ${isCurrent ? 'border-[#58cc02] bg-green-50/60' : unlocked ? 'border-gray-100 bg-gray-50/70' : 'border-dashed border-gray-200 bg-gray-50/40 opacity-60'}">
+                        <div class="flex justify-center ${unlocked ? '' : 'grayscale brightness-75 opacity-40'}">
+                          ${renderPandaSVG(st.level, 'w-14 h-14')}
+                        </div>
+                        <div class="text-[10px] font-black text-gray-800 mt-1 truncate">${unlocked ? st.name : '？？？'}</div>
+                        <div class="text-[9px] font-bold text-gray-400">Lv.${st.level} (${st.minXP} XP~)</div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </section>
 
           ${UNITS.map(unit => {
             const unitStages = STAGES.filter(s => s.unit === unit.id);
@@ -1535,7 +1807,11 @@
             <div class="flex items-center justify-between mb-3">
               <div>
                 <h2 class="text-base font-black text-gray-800"><i class="fa-solid fa-headphones text-purple-500 mr-1.5"></i>四声聞き分けクイズ</h2>
-                <p class="text-[11px] font-bold text-gray-400">連続正解：${appState.toneQuizScore}問</p>
+                <p class="text-[11px] font-bold text-gray-500">
+                  連続正解：<span class="text-purple-600 font-black">${appState.toneQuizScore}問</span>
+                  <span class="text-gray-300 mx-1">/</span>
+                  最高：<span class="text-amber-600 font-black">${appState.bestToneQuizScore}問</span>
+                </p>
               </div>
               <div class="flex bg-gray-100 p-1 rounded-xl text-[11px] font-black">
                 <button onclick="setToneQuizMode('single')" class="px-2.5 py-1 rounded-lg transition-colors ${appState.toneQuizMode === 'single' ? 'bg-white text-purple-600 shadow-sm' : 'text-gray-400'}">単音</button>
@@ -1598,7 +1874,11 @@
               <div class="flex items-center justify-between mb-3">
                 <div>
                   <h3 class="text-sm font-black text-gray-800">そっくり音 2択クイズ</h3>
-                  <p class="text-[11px] font-bold text-gray-400">連続正解：${appState.minimalQuizScore}問</p>
+                  <p class="text-[11px] font-bold text-gray-500">
+                    連続正解：<span class="text-rose-600 font-black">${appState.minimalQuizScore}問</span>
+                    <span class="text-gray-300 mx-1">/</span>
+                    最高：<span class="text-amber-600 font-black">${appState.bestMinimalQuizScore}問</span>
+                  </p>
                 </div>
                 <div class="flex bg-gray-100 p-1 rounded-xl text-[11px] font-black">
                   <button onclick="setMinimalQuizMode('single')" class="px-2.5 py-1 rounded-lg transition-colors ${appState.minimalQuizMode === 'single' ? 'bg-white text-rose-600 shadow-sm' : 'text-gray-400'}">単音</button>
@@ -1736,6 +2016,9 @@
 
       if (isCorrect) {
         appState.toneQuizScore += 1;
+        if (appState.toneQuizScore > appState.bestToneQuizScore) {
+          appState.bestToneQuizScore = appState.toneQuizScore;
+        }
         addXP(5);
         playCorrectSound();
       } else {
@@ -1751,7 +2034,7 @@
       const feedbackHtml = `
         <div class="mt-3 p-3 rounded-xl ${isCorrect ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'} animate-pop">
           <div class="font-black text-xs mb-1">
-            ${isCorrect ? '<i class="fa-solid fa-circle-check mr-1"></i>正解！ +5 XP' : `<i class="fa-solid fa-circle-xmark mr-1"></i>おしい！正解は 第${item.tone}声`}
+            ${isCorrect ? `<i class="fa-solid fa-circle-check mr-1"></i>正解！ +5 XP ${appState.toneQuizScore >= 2 ? `（🔥${appState.toneQuizScore}連続！）` : ''}` : `<i class="fa-solid fa-circle-xmark mr-1"></i>おしい！正解は 第${item.tone}声`}
           </div>
           <div class="text-xs font-bold mb-2.5">答え：${answerLabel}</div>
           <div class="flex gap-2">
@@ -1834,6 +2117,9 @@
 
       if (isCorrect) {
         appState.minimalQuizScore += 1;
+        if (appState.minimalQuizScore > appState.bestMinimalQuizScore) {
+          appState.bestMinimalQuizScore = appState.minimalQuizScore;
+        }
         addXP(5);
         playCorrectSound();
       } else {
@@ -1849,7 +2135,7 @@
       const feedbackHtml = `
         <div class="mt-3 p-3 rounded-xl ${isCorrect ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'} animate-pop">
           <div class="font-black text-xs mb-1">
-            ${isCorrect ? '<i class="fa-solid fa-circle-check mr-1"></i>ナイス耳！正解 +5 XP' : '<i class="fa-solid fa-circle-xmark mr-1"></i>おしい！'}
+            ${isCorrect ? `<i class="fa-solid fa-circle-check mr-1"></i>ナイス耳！正解 +5 XP ${appState.minimalQuizScore >= 2 ? `（🔥${appState.minimalQuizScore}連続！）` : ''}` : '<i class="fa-solid fa-circle-xmark mr-1"></i>おしい！'}
           </div>
           <div class="text-xs font-bold mb-2.5">答え：${ans.label} → ${ansLabel}</div>
           <div class="flex gap-2">
@@ -2078,13 +2364,45 @@
         matchState: null,
         checked: false,
         isCorrect: false,
-        correctCount: 0
+        correctCount: 0,
+        maxSessionCombo: 0
       };
 
       const overlay = document.getElementById('lesson-overlay');
       overlay.classList.remove('hidden');
       overlay.classList.add('flex');
+      updateLessonComboBadge();
       renderLessonQuestion();
+    }
+
+    function updateLessonComboBadge() {
+      const badge = document.getElementById('lesson-combo-badge');
+      const numEl = document.getElementById('lesson-combo-num');
+      if (!badge || !numEl) return;
+      if (appState.currentCombo >= 2) {
+        numEl.textContent = `${appState.currentCombo}連続!`;
+        badge.classList.remove('hidden');
+        badge.classList.add('flex');
+      } else {
+        badge.classList.add('hidden');
+        badge.classList.remove('flex');
+      }
+    }
+
+    function recordLessonAnswer(isCorrect) {
+      if (isCorrect) {
+        appState.currentCombo += 1;
+        if (appState.currentCombo > appState.bestCombo) {
+          appState.bestCombo = appState.currentCombo;
+        }
+        if (activeLesson && appState.currentCombo > activeLesson.maxSessionCombo) {
+          activeLesson.maxSessionCombo = appState.currentCombo;
+        }
+      } else {
+        appState.currentCombo = 0;
+      }
+      saveState();
+      updateLessonComboBadge();
     }
 
     function closeLesson() {
@@ -2341,11 +2659,13 @@
             activeLesson.checked = true;
             activeLesson.isCorrect = true;
             activeLesson.correctCount += 1;
+            recordLessonAnswer(true);
+            const comboText = appState.currentCombo >= 2 ? `<span class="ml-1.5 text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full">🔥 ${appState.currentCombo}連続正解!</span>` : '';
             const footer = document.getElementById('lesson-footer');
             footer.className = 'p-4 border-t-2 border-green-200 bg-green-50';
             footer.innerHTML = `
-              <div class="flex items-center gap-2 text-green-700 font-black text-base mb-1.5">
-                <i class="fa-solid fa-circle-check text-xl"></i> 全ペア達成！パーフェクト！
+              <div class="flex items-center flex-wrap gap-1 text-green-700 font-black text-base mb-1.5">
+                <i class="fa-solid fa-circle-check text-xl"></i> 全ペア達成！パーフェクト！${comboText}
               </div>
               ${q.note ? `<div class="text-xs font-bold text-green-800/80 mb-3 leading-relaxed"><i class="fa-solid fa-lightbulb mr-1"></i>${q.note}</div>` : '<div class="mb-2"></div>'}
               <button onclick="nextLessonStep()" class="btn-3d btn-green w-full py-3.5 rounded-2xl font-black text-base">
@@ -2448,6 +2768,7 @@
 
       activeLesson.checked = true;
       activeLesson.isCorrect = isCorrect;
+      recordLessonAnswer(isCorrect);
       if (isCorrect) {
         activeLesson.correctCount += 1;
         playCorrectSound();
@@ -2461,10 +2782,13 @@
 
       const footer = document.getElementById('lesson-footer');
       if (isCorrect) {
+        const comboText = appState.currentCombo >= 2
+          ? `<span class="ml-1.5 text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full">🔥 ${appState.currentCombo}連続正解!</span>`
+          : '';
         footer.className = 'p-4 border-t-2 border-green-200 bg-green-50';
         footer.innerHTML = `
-          <div class="flex items-center gap-2 text-green-700 font-black text-base mb-2">
-            <i class="fa-solid fa-circle-check text-xl"></i> すごい！正解！
+          <div class="flex items-center flex-wrap gap-1 text-green-700 font-black text-base mb-2">
+            <i class="fa-solid fa-circle-check text-xl"></i> すごい！正解！${comboText}
           </div>
           ${noteHtml}
           <button onclick="nextLessonStep()" class="btn-3d btn-green w-full py-3.5 rounded-2xl font-black text-base">
@@ -2503,10 +2827,13 @@
       const accuracy = Math.round((correctCount / total) * 100);
       const earnedXP = correctCount * 10 + 20;
 
+      const prevPanda = getPandaInfo(appState.xp).current;
       if (!appState.clearedStages.includes(stage.id)) {
         appState.clearedStages.push(stage.id);
       }
       addXP(earnedXP);
+      const newPanda = getPandaInfo(appState.xp).current;
+      const didLevelUp = newPanda.level > prevPanda.level;
       playCorrectSound();
 
       document.getElementById('lesson-progress-bar').style.width = '100%';
@@ -2515,18 +2842,31 @@
       const body = document.getElementById('lesson-body');
       body.innerHTML = `
         <div class="flex-1 flex flex-col items-center justify-center text-center animate-pop">
-          <div class="text-6xl mb-4">🎉🐼🎉</div>
-          <h2 class="text-2xl font-black text-gray-800 mb-1">Stage ${stage.id} クリア！</h2>
-          <p class="text-sm font-bold text-gray-500 mb-6">${stage.title}</p>
-
-          <div class="grid grid-cols-2 gap-3 w-full mb-6">
-            <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4">
-              <div class="text-xs font-black text-amber-600 mb-1">獲得 XP</div>
-              <div class="text-2xl font-black text-amber-500">+${earnedXP}</div>
+          ${didLevelUp ? `
+            <div class="w-full bg-gradient-to-r from-amber-100 to-yellow-50 border-2 border-amber-300 rounded-3xl p-4 mb-4 animate-pop">
+              <div class="text-xs font-black text-amber-700 mb-1">✨ パンダが進化したよ！ ✨</div>
+              <div class="flex justify-center my-1">${renderPandaSVG(newPanda.level, 'w-24 h-24')}</div>
+              <div class="text-lg font-black text-gray-800">Lv.${newPanda.level} ${newPanda.name}</div>
+              <div class="text-[11px] font-bold text-amber-700">${newPanda.badge} にランクアップ！</div>
             </div>
-            <div class="bg-green-50 border-2 border-green-200 rounded-2xl p-4">
-              <div class="text-xs font-black text-green-600 mb-1">正答率</div>
-              <div class="text-2xl font-black text-green-600">${accuracy}%</div>
+          ` : `
+            <div class="mb-3">${renderPandaSVG(newPanda.level, 'w-24 h-24')}</div>
+          `}
+          <h2 class="text-2xl font-black text-gray-800 mb-1">Stage ${stage.id} クリア！</h2>
+          <p class="text-sm font-bold text-gray-500 mb-5">${stage.title}</p>
+
+          <div class="grid grid-cols-3 gap-2.5 w-full mb-5">
+            <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-3">
+              <div class="text-[10px] font-black text-amber-600 mb-1">獲得 XP</div>
+              <div class="text-xl font-black text-amber-500">+${earnedXP}</div>
+            </div>
+            <div class="bg-green-50 border-2 border-green-200 rounded-2xl p-3">
+              <div class="text-[10px] font-black text-green-600 mb-1">正答率</div>
+              <div class="text-xl font-black text-green-600">${accuracy}%</div>
+            </div>
+            <div class="bg-orange-50 border-2 border-orange-200 rounded-2xl p-3">
+              <div class="text-[10px] font-black text-orange-600 mb-1">最高連続</div>
+              <div class="text-xl font-black text-orange-500">🔥${appState.bestCombo}</div>
             </div>
           </div>
 
